@@ -722,12 +722,6 @@ if (process.csv) {
           
           nasc.vessel <- nasc.vessel %>% 
             filter(id %in% nasc.vessel.extract$id)
-          
-          # ggplot() +
-          #   geom_point(data = nasc.vessel, aes(long, lat), colour = "red") +
-          #   geom_point(data = nasc.nearshore, aes(long, lat), colour = "black", fill = NA, shape = 21) +
-          #   geom_sf(data = bathy_20m_poly, fill = NA) +
-          #   coord_sf()
         }
         
         # Identify acoustic transects to include in processing, based on length
@@ -1210,7 +1204,7 @@ tx.start.labels <- tx.labels.tmp %>%
 tx.labels <- project_df(tx.start.labels, to = crs.proj)
 
 # Average cps.nasc over defined interval
-# Summarize by filename, not transect, so that renamed (i.e., strip.tx.chars == TRUE) transects get included.
+# Summarize by file name, not transect, so that renamed (i.e., strip.tx.chars == TRUE) transects get included.
 nasc.plot <- nasc %>%
   select(filename, transect.name, transect, int, dist_m, datetime, lat, long, cps.nasc) %>% 
   group_by(filename, transect.name, transect, int) %>% 
@@ -1318,7 +1312,6 @@ if (save.figs) {
          width = map.width*2, height = map.height) 
   
   # Create object for plotting sA
-  # CONSIDER REPLACING NASC PLOT WITH NASC.PLOT.CPS THROUGHOUT
   nasc.plot.cps <- nasc.plot
   
   # Create final backscatter summary map
@@ -1492,32 +1485,8 @@ if (survey.name %in% c("2207RL")) {
            equilibriumTime = datetime, duration, trawlPerformance, key.set) %>% 
     mutate(sample.type = "Purse seine")
   
-  # The two options that used catch data for 2019 or 2021 to represent catch N of Cape Mendocino
-  # was abandoned due to significant differences between results using those two data sets
-  
-  # # Get Lasker data from 2021, to replace purse seine catch from Lisa Marie
-  # haul.2021 <- readRDS("C:/KLS/CODE/Github/estimATM/2107RL/Output/haul_info.rds") %>%
-  #   # Remove hauls south of northernmost RL trawl from 2022
-  #   filter(startLatDecimal >= 40.42) %>%
-  #   mutate(haul = haul + max.haul.rl,
-  #          cluster = cluster + max.cluster.rl) %>%
-  #   filter(cluster <=50)
-  # 
-  # # Get Lasker data from 2019, to replace purse seine catch from Lisa Marie
-  # haul.2019 <- readRDS("C:/KLS/CODE/Github/estimATM/1907RL/Output/haul_info.rds") %>%
-  #   # Remove hauls south of northernmost RL trawl from 2022
-  #   filter(startLatDecimal >= 40.42) %>%
-  #   mutate(haul = haul + max.haul.rl,
-  #          cluster = cumsum(c(0, diff(equilibriumTime, units = "hours")) > 12) + 1 + max.cluster.rl)
-  
-  # Combine haul data
+    # Combine haul data
   haul <- bind_rows(haul, select(haul.lm.2022, -key.set))
-  # haul <- bind_rows(haul, haul.2021)
-  # haul <- bind_rows(haul, haul.2019)
-  
-  # ggplot(haul, aes(startLongDecimal, startLatDecimal, colour = ship)) +
-  #   geom_text(aes(label = cluster)) +
-  #   coord_map() 
 }
 
 # Find midpoint of each haul as the mean lat/lon
@@ -1697,10 +1666,14 @@ if (survey.name %in% c("2107RL")) {
     # Convert native length to total length, which us used to estimate weight
     mutate(
       totalLength_mm = case_when(
+        scientificName == "Allosmerus elongatus" ~ 
+          convert_length("Allosmerus elongatus", .$forkLength_mm, "FL", "TL"),
         scientificName == "Clupea pallasii" ~ 
           convert_length("Clupea pallasii", .$forkLength_mm, "FL", "TL"),
         scientificName == "Engraulis mordax" ~ 
           convert_length("Engraulis mordax", .$standardLength_mm, "SL", "TL"),
+        scientificName == "Etrumeus acuminatus" ~ 
+          convert_length("Etrumeus acuminatus", .$forkLength_mm, "FL", "TL"),
         scientificName == "Sardinops sagax" ~ 
           convert_length("Sardinops sagax", .$standardLength_mm, "SL", "TL"),
         scientificName == "Scomber japonicus" ~ 
@@ -1757,33 +1730,8 @@ if (survey.name %in% c("2207RL")) {
     # Remove catch S of Cape Mendocino
     filter(!is.na(haul), !is.na(cluster))
   
-  # # Read and process catch data from Lasker in summer 2021
-  # catch.2021 <- readRDS("C:/KLS/CODE/Github/estimATM/2107RL/Output/catch_info.rds") %>%
-  #   # filter(ship == "RL") %>%
-  #   select(-cluster) %>%
-  #   mutate(
-  #     haul    = haul + max.haul.rl,
-  #     # cluster = cluster + max.cluster.rl,
-  #     key     = paste(haul, scientificName)) %>%
-  #   left_join(select(haul, haul, cluster)) %>%
-  #   filter(haul %in% hauls.2022)
-  # 
-  #   # Read and process catch data from Lasker in summer 2021
-  # catch.2019 <- readRDS("C:/KLS/CODE/Github/estimATM/1907RL/Output/catch_info.rds") %>%
-  #   # filter(ship == "RL") %>%
-  #   select(-cluster) %>%
-  #   mutate(
-  #     totalNum = (subSampleCount/subSampleWtkg)*totalWeight,
-  #     haul     = haul + max.haul.rl,
-  #     # cluster = cluster + max.cluster.rl,
-  #     key      = paste(haul, scientificName)) %>%
-  #   left_join(select(haul, haul, cluster)) %>%
-  #   filter(haul %in% hauls.2022)
-  
   # Combine catch data from each vessel
   catch <- bind_rows(catch, catch.lm.2022)
-  # catch <- bind_rows(catch, catch.2021)
-  # catch <- bind_rows(catch, catch.2019)
 }
 
 # Save haul data
@@ -2370,14 +2318,14 @@ lengths.all  <- lengths.all %>%
         convert_length("Clupea pallasii", .$forkLength_mm, "FL", "TL"),
       scientificName == "Engraulis mordax" ~ 
         convert_length("Engraulis mordax", .$standardLength_mm, "SL", "TL"),
+      scientificName == "Etrumeus acuminatus" ~ 
+        convert_length("Etrumeus acuminatus", .$forkLength_mm, "FL", "TL"),
       scientificName == "Sardinops sagax" ~ 
         convert_length("Sardinops sagax", .$standardLength_mm, "SL", "TL"),
       scientificName == "Scomber japonicus" ~ 
         convert_length("Scomber japonicus", .$forkLength_mm, "FL", "TL"),
       scientificName == "Trachurus symmetricus" ~ 
-        convert_length("Trachurus symmetricus", .$forkLength_mm, "FL", "TL"),
-      scientificName == "Etrumeus acuminatus" ~ 
-        convert_length("Etrumeus acuminatus", .$forkLength_mm, "FL", "TL")))
+        convert_length("Trachurus symmetricus", .$forkLength_mm, "FL", "TL")))
 
 # ggplot(filter(lengths.all, scientificName == "Allosmerus elongatus")) + 
 #   geom_point(aes(totalLength_mm, weightg), colour = "red") + geom_point(aes(forkLength_mm, weightg))
@@ -2427,18 +2375,20 @@ if (survey.name %in% c("2107RL")) {
     mutate(
       key = paste(cruise, ship, collection, consecutiveNumber),
       totalLength_mm = case_when(
-        scientificName == "Clupea pallasii" ~ 
+        scientificName == "Allosmerus elongatus" ~ 
+          convert_length("Allosmerus elongatus", .$standardLength_mm, "SL", "TL"),
+      scientificName == "Clupea pallasii" ~ 
           convert_length("Clupea pallasii", .$standardLength_mm, "SL", "TL"),
         scientificName == "Engraulis mordax" ~ 
           convert_length("Engraulis mordax", .$standardLength_mm, "SL", "TL"),
+        scientificName == "Etrumeus acuminatus" ~ 
+          convert_length("Etrumeus acuminatus", .$standardLength_mm, "SL", "TL"),
         scientificName == "Sardinops sagax" ~ 
           convert_length("Sardinops sagax", .$standardLength_mm, "SL", "TL"),
         scientificName == "Scomber japonicus" ~ 
           convert_length("Scomber japonicus", .$forkLength_mm, "FL", "TL"),
         scientificName == "Trachurus symmetricus" ~ 
-          convert_length("Trachurus symmetricus", .$forkLength_mm, "FL", "TL"),
-        scientificName == "Etrumeus acuminatus" ~ 
-          convert_length("Etrumeus acuminatus", .$standardLength_mm, "SL", "TL")),
+          convert_length("Trachurus symmetricus", .$forkLength_mm, "FL", "TL")),
       missing.length = case_when(is.na(totalLength_mm) ~ T, TRUE ~ FALSE)) %>% 
     mutate(
       weightg = estimate_weight(.$scientificName, .$totalLength_mm, season = tolower(survey.season)),
@@ -2494,10 +2444,14 @@ if (survey.name %in% c("2207RL")) {
     filter(scientificName %in% cps.spp, !is.na(set)) %>% 
     mutate(
       totalLength_mm = case_when(
+        scientificName == "Allosmerus elongatus" ~ 
+          convert_length("Allosmerus elongatus", .$forkLength_mm, "FL", "TL"),
         scientificName == "Clupea pallasii" ~ 
           convert_length("Clupea pallasii", .$forkLength_mm, "FL", "TL"),
         scientificName == "Engraulis mordax" ~ 
           convert_length("Engraulis mordax", .$standardLength_mm, "SL", "TL"),
+        scientificName == "Etrumeus acuminatus" ~ 
+          convert_length("Etrumeus acuminatus", .$forkLength_mm, "FL", "TL"),
         scientificName == "Sardinops sagax" ~ 
           convert_length("Sardinops sagax", .$standardLength_mm, "SL", "TL"),
         scientificName == "Scomber japonicus" ~ 
@@ -2517,28 +2471,8 @@ if (survey.name %in% c("2207RL")) {
     select(ship, haul, scientificName, standardLength_mm, 
            forkLength_mm, totalLength_mm, weightg, missing.length, sex, K)
   
-  # # Read specimen data from Lasker in 2021
-  # lengths.2021 <- read_csv("C:/KLS/CODE/Github/estimATM/2107RL/Output/lengths_final.csv") %>%
-  #   # select(-cluster) %>%
-  #   mutate(
-  #     cruise = as.character(cruise),
-  #     haul    = haul + max.haul.rl) %>%
-  #   # left_join(select(haul, haul, cluster)) %>%
-  #   filter(haul %in% hauls.2022)
-  # 
-  #   # Read specimen data from Lasker in 2021
-  # lengths.2019 <- read_csv("C:/KLS/CODE/Github/estimATM/1907RL/Output/lengths_final.csv") %>%
-  #   # select(-cluster) %>%
-  #   mutate(
-  #     cruise = as.character(cruise),
-  #     haul    = haul + max.haul.rl) %>%
-  #   # left_join(select(haul, haul, cluster)) %>%
-  #   filter(haul %in% hauls.2022)
-  
   # Combine length data
   lengths <- bind_rows(lengths, lengths.lm.2022)
-  # lengths <- bind_rows(lengths, lengths.2021)
-  # lengths <- bind_rows(lengths, lengths.2019)
 }
 
 # Get max TL for plotting L/W models
@@ -2804,24 +2738,6 @@ $$L = (W/a)^{(1/b)}\text{.}$$
 
 Coefficients used to estimate total length (TL, mm) or weight in the equations above. Model types are: 'lm' = linear model, 'nlm' = naive linear model, and 'glm' = general linear model [@Palance2019]. Season is presently either spring or summer, and is defined in the survey info file.    
 
-```{r lw-model-table, eval = FALSE}
-# # Filter table of L/W models used
-# lw.models %>% 
-#   arrange(scientificName) %>% 
-#   left_join(select(spp.codes, scientificName, commonName)) %>%
-#   select(scientificName, commonName, everything()) %>% 
-#   rename(`Scientific name` = scientificName,
-#          `Common name`     = commonName,
-#          `Model type`      = model_type) %>% 
-#   kable(format = knitr.format,booktabs = TRUE, escape = FALSE,
-#         digits = c(0,0,8,5,0),
-#         align = c("l","l","r","r","l")) %>% 
-#   kable_styling(bootstrap_options = c("striped","hover","condensed"), 
-#                 full_width = FALSE) %>%
-#   row_spec(0, align = c("c")) %>%
-#   column_spec(1, italic = TRUE)
-```  
-
 (ref:lw-plot) Length-weight relationships from the current survey [pink (female), blue (male), and green (unknown) points] and all previous surveys in the same season (gray points). Dashed lines represent the modeled (linear model with bias correction) relationships between length and weight for each species during the survey season. Large red and blue points indicate individuals where length or weight (typically individuals with binned lengths) were missing, respectively. Those missing values were estimated using the relationship between length and weight for each species.
 
 ```{r plot-lw-data,fig.cap='(ref:lw-plot)'}
@@ -2903,7 +2819,7 @@ include_graphics(here("Figs/fig_LW_plots.png"))
 
 ## Import CUFES data  
 
-During surveys, or for surveys for which CUFES data have not been verified and uploaded to SQL Server, data in SQLite format may be obtained by contacting [Amy Hays](Amy.Hays@NOAA.gov). To import from the SQL Server, a machine ODBC connection must be configured to the CUFES databases on the Estrella server (IP address: 161.55.235.187). To request access to the CUFES database, contact [Ed Weber](Ed.Weber@NOAA.gov). 
+During surveys, or for surveys for which CUFES data have not been verified and uploaded to SQL Server, data in SQLite format may be obtained. To import from the SQL Server, a machine ODBC connection must be configured to the CUFES databases on the Estrella server (IP address: 161.55.235.187). To request access to the CUFES database, contact [Ed Weber](Ed.Weber@NOAA.gov). 
 
 ```{r import-cufes-data}
 if (process.cufes) {
@@ -3732,17 +3648,6 @@ if (save.figs) {
     # Display map
     include_graphics(here("Figs/fig_nasc_acoustic_proportion.png")) 
   }
-  
-  # # Plot trawl clusters and acoustic proportions
-  #   nasc.cluster.prop.plot <- plot_grid(nasc.cluster.plot, acoustic.prop.cluster.final,
-  #                                         nrow = 1, labels = c("a)", "b)"))
-  #   
-  #   ggsave(nasc.cluster.prop.plot, 
-  #          filename = here("Figs/fig_nasc_cluster_acoustic_proportion.png"),
-  #          width = map.width*2, height = map.height)
-  #   
-  #   save(nasc.cluster.prop.plot,
-  #        file = here("Output/nasc_cluster_acoustic_proportion.Rdata"))
 }
 ```
 
@@ -3779,8 +3684,6 @@ for (i in unique(lengths$scientificName)) {
     }
     # Create a vector of size class
     lf.bin <- lf.breaks[1:length(lf.breaks) - 1]
-    # Create a vector of cluster number
-    # haul <- rep(ii, length(f))
     # Add results to data frame
     lf.df <- rbind(lf.df, data.frame(haul = ii, lf.bin, lf.labels, f))
   }
@@ -3957,7 +3860,7 @@ nasc.prop.all <- nasc %>%
          `Scomber japonicus`     = cps.nasc*prop.mack,
          `Clupea pallasii`       = cps.nasc*prop.her,
          `Etrumeus acuminatus`   = cps.nasc*prop.rher,
-         `Allosmerus elongatus`  = cps.nasc*prop.smelt) # %>% project_df(to = crs.proj)
+         `Allosmerus elongatus`  = cps.nasc*prop.smelt)
 
 # Prepare nasc.prop.all for facet plotting
 nasc.prop.spp <- nasc.prop.all %>% 
@@ -4210,9 +4113,6 @@ include_graphics(here("Figs/fig_cluster_distance_cumulative_biomass.png"))
 Transect spacing is measured as the shortest distance between the midpoint of each transect and the midpoint of all other transects. Transect spacing is one consideration of the algorithm used to automatically select sampling strata for biomass estimation.  
 
 ```{r estimate-transect-spacing}
-# save.image(file = here("Output/stratum-polygon-testing.Rdata"))
-# load(here("Output/stratum-polygon-testing.Rdata"))
-
 # Get transect spacing for plotting --------------------------
 # Get the midpoint (mean) lat/long of each transect
 tx.mid <- nasc %>% 
@@ -4924,211 +4824,7 @@ include_graphics(here("Figs/fig_biomass_density_transect_lat_linear.png"))
 
 For each species, polygons are drawn around backscatter within each strata and the area of each polygon is calculated. The results are stored in a named list (by scientific name) and made available to the point and bootstrap estimate functions below.  
 
-```{r create-pseudo-transects,eval=FALSE}
-# This is the original way of drawing stratum polygons, which has been replaced by the method in the following chunk.
-
-# # Draw pseudo-transects --------------------------------------------------------
-# # Get transect ends, calculate bearing, and add transect spacing
-# tx.ends <- nasc %>% 
-#   group_by(transect.name, transect, vessel.name) %>% 
-#   summarise(
-#     lat.i  = lat[which.max(long)],
-#     long.i = max(long),
-#     lat.o  = lat[which.min(long)],
-#     long.o = min(long)) %>% 
-#   left_join(select(tx.nn, transect.name, spacing)) %>% 
-#   mutate(
-#     brg = swfscMisc::bearing(lat.i, long.i,
-#                              lat.o, long.o)[1])
-# 
-# # Get original inshore transect ends -------------------------------------------
-# # Select original inshore waypoints
-# tx.i <- tx.ends %>% 
-#   select(-lat.o, -long.o) %>% 
-#   rename(lat = lat.i, long = long.i) %>% 
-#   mutate(
-#     grp = "original",
-#     loc = "inshore",
-#     order = 2)
-# 
-# # Get N and S inshore waypoints ------------------------------------------------
-# # Calculate inshore/north transects
-# tx.i.n <- tx.ends %>% 
-#   select(-lat.o, -long.o) %>% 
-#   rename(lat = lat.i, long = long.i) %>% 
-#   mutate(
-#     lat  = destination(lat, long, brg + 90, spacing/2, units = "nm")["lat"],
-#     long = destination(lat, long, brg + 90, spacing/2, units = "nm")["lon"],
-#     grp = "north",
-#     loc = "inshore",
-#     order = 1)
-# 
-# # Calculate inshore/south transects
-# tx.i.s <- tx.ends %>% 
-#   select(-lat.o, -long.o) %>% 
-#   rename(lat = lat.i, long = long.i) %>% 
-#   mutate(
-#     lat  = destination(lat, long, brg - 90, spacing/2, units = "nm")["lat"],
-#     long = destination(lat, long, brg - 90, spacing/2, units = "nm")["lon"],
-#     grp = "south",
-#     loc = "inshore",
-#     order = 3)
-# 
-# # Combine all inshore transects
-# tx.i <- tx.i %>%
-#   bind_rows(tx.i.n) %>%
-#   bind_rows(tx.i.s) %>%
-#   arrange(transect, desc(order))
-# 
-# # Get original offshore transect ends ------------------------------------------
-# tx.o <- tx.ends %>% 
-#   select(-lat.i, -long.i) %>% 
-#   rename(lat = lat.o, long = long.o) %>% 
-#   mutate(
-#     grp = "original",
-#     loc = "offshore",
-#     order = 2)
-# 
-# # Get N and S offshore waypoints -----------------------------------------------
-# # Calculate offshore/north transects
-# tx.o.n <- tx.ends %>% 
-#   select(-lat.i, -long.i) %>% 
-#   rename(lat = lat.o, long = long.o) %>% 
-#   mutate(
-#     lat  = destination(lat, long, brg + 90, spacing/2, units = "nm")["lat"],
-#     long = destination(lat, long, brg + 90, spacing/2, units = "nm")["lon"],
-#     grp = "north",
-#     loc = "offshore",
-#     order = 3)
-# 
-# # Calculate offshore/south transects
-# tx.o.s <- tx.ends %>% 
-#   select(-lat.i, -long.i) %>% 
-#   rename(lat = lat.o, long = long.o) %>% 
-#   mutate(
-#     lat  = destination(lat, long, brg - 90, spacing/2, units = "nm")["lat"],
-#     long = destination(lat, long, brg - 90, spacing/2, units = "nm")["lon"],
-#     grp = "south",
-#     loc = "offshore",
-#     order = 1)
-# 
-# for (v in unique(tx.o$vessel.name)) {
-#   if (v == "SD1024") {
-#     tx.o.tmp <- filter(tx.o, vessel.name == v)
-#   } else {
-#     tx.o.tmp <- filter(tx.o, vessel.name == v) %>% 
-#       bind_rows(filter(tx.o.n, vessel.name == v)) %>% 
-#       bind_rows(filter(tx.o.s, vessel.name == v))
-#   }
-#   
-#   if (exists("tx.o.final")) {
-#     tx.o.final <- bind_rows(tx.o.final, tx.o.tmp)
-#   } else {
-#     tx.o.final <- tx.o.tmp
-#   }
-# }
-# 
-# tx.o <- tx.o.final %>% 
-#   arrange(desc(transect), desc(order))
-# 
-# # Assemble the final data frame with all waypoints -----------------------------
-# strata.points <- tx.i %>% 
-#   bind_rows(tx.o)   %>%
-#   mutate(key = paste(transect.name, grp)) 
-# 
-# # Convert to points
-# strata.points.sf <- st_as_sf(strata.points, coords = c("long","lat"), crs = crs.geog) 
-# 
-# # Convert to lines
-# tx.lines.sf <- strata.points.sf %>% 
-#   group_by(transect, grp) %>% 
-#   summarise(do_union = FALSE) %>% 
-#   st_cast("LINESTRING")
-# 
-# # Create polygons for clipping nearshore strata
-# # Get original inshore transect ends -------------------------------------------
-# # Select original inshore waypoints
-# tx.c <- tx.ends %>% 
-#   select(-lat.o, -long.o) %>% 
-#   rename(lat = lat.i, long = long.i) %>% 
-#   mutate(
-#     lat  = destination(lat, long, brg, -20, units = "nm")["lat"],
-#     long = destination(lat, long, brg, -20, units = "nm")["lon"],
-#     grp = "original",
-#     loc = "onshore",
-#     order = 2)
-# 
-# # Get N and S inshore waypoints ------------------------------------------------
-# # Calculate inshore/north transects
-# tx.c.n <- tx.ends %>% 
-#   select(-lat.o, -long.o) %>% 
-#   rename(lat = lat.i, long = long.i) %>% 
-#   mutate(
-#     lat1  = destination(lat, long, brg + 90, spacing/2, units = "nm")["lat"],
-#     long1 = destination(lat, long, brg + 90, spacing/2, units = "nm")["lon"],
-#     lat2  = destination(lat1, long, brg, -20, units = "nm")["lat"],
-#     long2 = destination(lat1, long, brg, -20, units = "nm")["lon"],
-#     grp = "north",
-#     loc = "onshore",
-#     order = 1) %>% 
-#   select(-lat, -long, -lat1, -long1) %>% 
-#   rename(lat = lat2, long = long2)
-# 
-# tx.c.s <- tx.ends %>% 
-#   select(-lat.o, -long.o) %>% 
-#   rename(lat = lat.i, long = long.i) %>% 
-#   mutate(
-#     lat1  = destination(lat, long, brg - 90, spacing/2, units = "nm")["lat"],
-#     long1 = destination(lat, long, brg - 90, spacing/2, units = "nm")["lon"],
-#     lat2  = destination(lat1, long, brg, -20, units = "nm")["lat"],
-#     long2 = destination(lat1, long, brg, -20, units = "nm")["lon"],
-#     grp = "south",
-#     loc = "onshore",
-#     order = 3) %>% 
-#   select(-lat, -long, -lat1, -long1) %>% 
-#   rename(lat = lat2, long = long2)
-# 
-# # Combine all inshore transects
-# tx.c <- tx.c %>% 
-#   bind_rows(tx.c.n) %>% 
-#   bind_rows(tx.c.s) %>%   
-#   arrange(transect, desc(order))
-```
-
 ```{r create-final-strata-polygons, include=FALSE}
-# # Load and modify masking polygons
-# # Read North America land mask shapefile
-# na_buffer <- st_read(here("Data/GIS/na_landmask_final.shp")) %>% 
-#   st_union() %>% 
-#   st_transform(crs.proj) %>% 
-#   st_buffer(dist = na.buffer.dist*1852)
-# 
-# # Load 5 m bathy and cast as polygon for clipping
-# ns_mask <- st_read(here("Data/GIS/bathy_5m_wc_poly.shp")) %>% 
-#   st_cast("POLYGON") %>% 
-#   st_transform(crs.proj)
-# 
-# # Buffer Channel Islands by 5 nmi, which should encompass the footprint of the
-# # planned nearshore transects that are shorter than mainland transects
-# ci_clip <- st_read(here("Data/GIS/channel_islands.shp")) %>%
-#   filter(name %in% wpt.regions) %>% 
-#   st_union() %>% 
-#   st_transform(crs = crs.proj) %>%
-#   st_buffer(dist = ci.clip.dist * 1852)
-# 
-# ci_buffer <- st_read(here("Data/GIS/channel_islands.shp")) %>%
-#   filter(name %in% wpt.regions) %>%
-#   st_union() %>% 
-#   st_transform(crs = crs.proj) %>%
-#   st_buffer(dist = ci.buffer.dist * 1852)
-# 
-# # Combine land masks from buffered land masses to define offshore extent of nearshore polygons
-# nearshore_mask <- st_union(na_buffer, ci_buffer) %>% 
-#   st_transform(crs.geog)
-# 
-# # Combine the Channel Islands 0.2 nmi buffer and 5m mainland isobath mask to define inshore extent of nearshore polygons
-# nearshore_clip <- st_union(ci_clip, ns_mask)
-
 # Ensure strata objects do not exist
 if (exists("strata.primary")) rm(strata.primary)
 if (exists("strata.nse")) rm(strata.nse)
@@ -6091,35 +5787,12 @@ if (exists("ctd.info.all")) {
                xlim = unname(c(map.bounds["xmin"], map.bounds["xmax"])), 
                ylim = unname(c(map.bounds["ymin"], map.bounds["ymax"])))
     
-    # # Plot all CTDs and UCTDs, labeled by transect assignment
-    # map.ctd.tx <- base.map + 
-    #   # Plot vessel track
-    #   geom_sf(data = nav.paths.sf, colour = 'gray50', size = 0.25, alpha = 0.5) +
-    #   # Plot CTD cast locations
-    #   geom_shadowtext(data = ctd.info.all, aes(X, Y, label = transect, colour = type),
-    #                   size = 2, bg.colour = "white", fontface = "bold") + 
-    #   scale_colour_manual(name = "Type", values = c(CTD = "blue", UCTD = "purple")) +
-    #   coord_sf(crs = crs.proj,
-    #            xlim = unname(c(map.bounds["xmin"], map.bounds["xmax"])), 
-    #            ylim = unname(c(map.bounds["ymin"], map.bounds["ymax"])))
-    # 
-    # # Combine plots into two panels
-    # map.ctd.all <- plot_grid(map.ctd.uctd, map.ctd.tx, 
-    #                          nrow = 1, labels = c("a)","b)"))
-    
     # Save maps
     ggsave(here("Figs/fig_ctd_uctd_map.png"), map.ctd.uctd, 
            width = map.width, height = map.height)
-    
-    # ggsave(here("Figs/fig_ctd_tx_map.png"),   map.ctd.tx,   
-    #        width = map.width, height = map.height)
-    # 
-    # ggsave(here("Figs/fig_ctd_map_all.png"),  map.ctd.all,  
-    #        width = map.width*2, height = map.height)
   }
   
   include_graphics(here("Figs/fig_ctd_uctd_map.png"))
-  # include_graphics(here("Figs/fig_ctd_uctd_map_all.png"))
 } else {
   print("No CTD casts present.")
 }

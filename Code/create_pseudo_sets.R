@@ -4,7 +4,7 @@ sets.pseudo <- read_csv(seine.pseudo.name) %>%
   arrange(datetime) %>% 
   # Create new cluster/haul numbers
   mutate(cluster = max(clf.ns$cluster) + as.numeric(as.factor(id)),
-         haul    = max(hlf.ns$haul) + as.numeric(as.factor(id)),
+         # haul    = max(hlf.ns$haul) + as.numeric(as.factor(id)),
          sample.type = "Pseudo set") %>%
   project_df(to = crs.proj) 
 
@@ -18,21 +18,12 @@ clf.match <- super.clusters.ns %>%
   st_as_sf(coords = c("long","lat"), crs = crs.geog) %>% 
   filter(sample.type == "Trawl")
 
-hlf.match <- super.hauls.ns %>% 
-  st_as_sf(coords = c("long","lat"), crs = crs.geog) %>% 
-  filter(sample.type == "Trawl")
-
 # Find nearest cluster ----------------------------
 # Returns a vector of nearest clusters
 nearest.pseudo.cluster <- st_nearest_feature(set.match, clf.match)
-nearest.pseudo.haul    <- st_nearest_feature(set.match, hlf.match)
 
 # Expand clf to match nasc ------------------------
 pseudo.cluster.sp <- clf.match[nearest.pseudo.cluster, ] %>% 
-  select(geometry) %>% 
-  as_Spatial()
-
-pseudo.haul.sp <- hlf.match[nearest.pseudo.haul, ] %>% 
   select(geometry) %>% 
   as_Spatial()
 
@@ -46,104 +37,86 @@ set.match.sp <- set.match %>%
 ## Must be done in WGS84 projection
 set.match <- set.match %>% 
   mutate(pseudo.cluster = clf.match$cluster[nearest.pseudo.cluster],
-         pseudo.cluster.distance = distGeo(set.match.sp, pseudo.cluster.sp)*0.000539957,
-         pseudo.haul = hlf.match$haul[nearest.pseudo.haul],
-         pseudo.haul.distance = distGeo(set.match.sp, pseudo.haul.sp)*0.000539957)  
+         pseudo.cluster.distance = distGeo(set.match.sp, pseudo.cluster.sp)*0.000539957)  
 
 # Remove geometry
 set.match <- st_set_geometry(set.match, NULL) 
 
 # Add clusters and cluster distances to nasc
 sets.pseudo <- sets.pseudo %>% 
-  bind_cols(select(set.match, pseudo.cluster, pseudo.cluster.distance, 
-                   pseudo.haul, pseudo.haul.distance))
+  bind_cols(select(set.match, pseudo.cluster, pseudo.cluster.distance))
 
 # Add cluster and haul info to each pseudo set
 clf.ns.pseudo <- sets.pseudo %>% 
   select(cluster, sample.type, long, lat, X, Y, pseudo.cluster) %>% 
   left_join(select(clf.ns, -(sample.type:Y)), by = c("pseudo.cluster" = "cluster")) 
 
-hlf.ns.pseudo <- sets.pseudo %>% 
-  select(haul, sample.type, long, lat, X, Y, pseudo.haul) %>% 
-  left_join(select(hlf.ns, -(sample.type:Y)), by = c("pseudo.haul" = "haul")) 
-
 # Combine clf, hlf, and pseudo sets 
 clf.ns <- clf.ns %>%
-  bind_rows(clf.ns.pseudo) %>% 
+  bind_rows(clf.ns.pseudo) %>%
   select(-pseudo.cluster)
-
-hlf.ns <- hlf.ns %>%
-  bind_rows(hlf.ns.pseudo) %>% 
-  select(-pseudo.haul) 
 
 # Visually inspect matching, species proportions, etc.
 clf.ns.sf <- st_as_sf(clf.ns, coords = c("long","lat"), crs = 4326)
-hlf.ns.sf <- st_as_sf(hlf.ns, coords = c("long","lat"), crs = 4326)
 # mapview(clf.ns.sf, zcol = "sample.type")
-# mapview(hlf.ns.sf, zcol = "sample.type")
+
+
+# RESUME HERE------------------
 
 # Filter lf.final to only include clusters in the pseudo set list
 # Then, update cluster numbers to use the pseudo sets
 # load(here("Output/cluster_length_frequency_tables.Rdata"))
 
 lf.pseudo.ns <- lf.final %>% 
+  # Rename haul to cluster, since matching is done on individual hauls in this case
+  select(-cluster) %>% 
+  rename(cluster = haul) %>% 
   filter(cluster %in% unique(sets.pseudo$pseudo.cluster)) %>% 
-  rename(pseudo.cluster = cluster, pseudo.haul = haul) %>% 
-  left_join(select(sets.pseudo, pseudo.cluster, cluster)) %>% 
-  select(-pseudo.cluster, -pseudo.haul) %>% 
   arrange(scientificName, cluster, lf.labels) %>%
   mutate(sample.type = "Pseudo set")
 
 # Add pseudo set lf to lf.final.ns
 lf.final.ns <- lf.final.ns %>% 
-  bind_rows(lf.pseudo.ns) 
+  bind_rows(lf.pseudo.ns) %>% 
+  arrange(scientificName, cluster, lf.labels)
 
 # Combine super clusters from the core and nearshore regions
-super.pseudo.clusters <- sets.pseudo %>% 
+super.clusters.pseudo <- sets.pseudo %>% 
   select(cluster, sample.type, long, lat, X, Y)
 
-super.pseudo.hauls <- sets.pseudo %>% 
-  select(haul, sample.type, long, lat, X, Y)
+super.clusters.ns <- bind_rows(super.clusters.ns, super.clusters.pseudo)
 
-super.clusters.ns <- bind_rows(super.clusters.ns, super.pseudo.clusters)
-
-super.hauls.ns    <- bind_rows(super.hauls.ns, super.pseudo.hauls) 
-
-# ggplot(super.clusters.ns, aes(long, lat, color = sample.type)) + 
-#   geom_point() + coord_map()
-
-# ggplot(super.hauls.ns, aes(long, lat, color = sample.type)) + 
+# ggplot(super.clusters.ns, aes(long, lat, color = sample.type)) +
 #   geom_point() + coord_map()
 
 # Save super clusters and hauls
-save(super.clusters.ns, super.hauls.ns,
-     file = here("Output/super_clusters_hauls_ns.Rdata"))
+save(super.clusters.ns, 
+     file = here("Output/super_clusters_ns.Rdata"))
 
 # Calculate length frequencies for each species and pseudo set cluster --------------------
 # Create a list for storing final species-specific cluster results
-cluster.final.pseudo <-  list() #clf.ns.pseudo
-haul.final.pseudo    <-  list() #hlf.ns.pseudo
-lf.final.pseudo      <-  data.frame() #lf.pseudo.ns
+cluster.final.pseudo <-  list() # clf.ns.pseudo
+lf.final.pseudo      <-  data.frame() # lf.pseudo.ns
 
 # Subset lengths to include only species present in pseudo sets
-lengths.pseudo <- lengths #%>% 
-  # filter(haul %in% sets.pseudo$pseudo.haul)
+lengths.pseudo <- lengths  %>% 
+  select(-cluster) %>% 
+  rename(cluster = haul)
 
 # For each species, calculate length frequencies, combine with clf, and write final file
 for (i in cps.spp.ns) {
-  # for (i in unique(lengths.pseudo$scientificName)) {
   # Create a data frame for results
   lf.df.pseudo <- data.frame()
   
-  for (ii in unique(sets.pseudo$haul)) {
+  for (ii in unique(sets.pseudo$cluster)) {
     # i = "Engraulis mordax"
     # i = "Sardinops sagax"
-    #ii = 168
+    #ii = 169
     
     # Get haul corresponding to pseudo.hull[ii]
-    haul.pseudo <- sets.pseudo$pseudo.haul[sets.pseudo$haul == ii]
+    cluster.pseudo <- sets.pseudo$pseudo.cluster[sets.pseudo$cluster == ii]
     # Subset specimen data by species and trawl cluster
-    lengths.sub <- droplevels(filter(lengths.pseudo, scientificName == i & haul == haul.pseudo))
+    lengths.sub <- droplevels(filter(lengths.pseudo, scientificName == i & cluster == cluster.pseudo))
     # Define length bins
     lf.breaks <- seq(length.min - 0.5, length.max$sl[length.max$species == i] + 0.5, 1)
     lf.labels <- seq(length.min, length.max$sl[length.max$species == i], 1)
@@ -163,42 +136,43 @@ for (i in cps.spp.ns) {
     
     # Create a vector of size class
     lf.bin <- lf.breaks[1:length(lf.breaks) - 1]
-    # Create a vector of cluster number
-    # haul <- rep(ii, length(f))
     # Add results to data frame
-    lf.df.pseudo <- rbind(lf.df.pseudo, data.frame(haul = ii, lf.bin, lf.labels, f))
+    lf.df.pseudo <- rbind(lf.df.pseudo, data.frame(cluster = ii, lf.bin, lf.labels, f))
   }
   
   # Replace NaN values with zeros
   lf.df.pseudo$f[is.nan(lf.df.pseudo$f)] <- 0
   
   # Get estimated numbers of individuals for each haul
-  n.summ.haul.sub <- data.frame()
+  n.summ.haul.pseudo <- data.frame()
   
-  for (jj in sets.pseudo$haul){
-    # jj = 168
+  for (jj in sets.pseudo$cluster){
+    # jj = 167
+    n.summ.haul.jj <- n.summ.haul %>% 
+      ungroup() %>% 
+      select(-cluster) %>% 
+      rename(cluster = haul) %>% 
+      filter(scientificName == i,
+             cluster == sets.pseudo$pseudo.cluster[sets.pseudo$cluster == jj]) %>% 
+      mutate(cluster = jj)
     
-    n.summ.haul.jj <- filter(n.summ.haul, as.character(scientificName) == i, 
-                             haul == sets.pseudo$pseudo.haul[sets.pseudo$haul == jj]) %>% 
-      mutate(haul = jj,
-             cluster = sets.pseudo$cluster[sets.pseudo$haul == jj])
-    
-    n.summ.haul.sub <- rbind(n.summ.haul.sub, n.summ.haul.jj)
+    n.summ.haul.pseudo <- rbind(n.summ.haul.pseudo, n.summ.haul.jj)
   }
   
   # Create df for species with no catch present
-  if (nrow(n.summ.haul.sub) == 0) {
-    n.summ.haul.sub <- data.frame(
+  if (nrow(n.summ.haul.pseudo) == 0) {
+    n.summ.haul.pseudo <- data.frame(
       scientificName = i,
-      haul = sets.pseudo$haul,
-      cluster = sets.pseudo$cluster,
+      cluster = ii,
       num = 0
     )
   }
   
+  # RESUME HERE -----------
+  
   # Add estimated total number of individuals in each cluster (based on subsample weight) 
   # to the length frequency data frame
-  lf.df.pseudo <- left_join(lf.df.pseudo, n.summ.haul.sub) %>% 
+  lf.df.pseudo <- left_join(lf.df.pseudo, n.summ.haul.pseudo) %>% 
     rename(spp.num = num) %>% 
     replace_na(list(spp.num = 0)) %>%
     mutate(counts = f * spp.num) 

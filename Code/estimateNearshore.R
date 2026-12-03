@@ -104,16 +104,13 @@ if (process.nearshore) {
     nasc.nearshore <- nasc.nearshore %>%
       # Retain original cps.nasc
       mutate(cps.nasc.orig = cps.nasc) %>%
-      # # Remove deep backscatter from cps.nasc for deep.nasc.vessels defined in settings
-      # # Deep backscatter will be apportioned separately below 30m and species-specific density will
-      # # be added back prior to biomass estimation
-      # Set cps.nasc to a fixed depth value (nasc.depth.deep), and compute deep CPS NASC as the
+      # Remove deep backscatter from cps.nasc for deep.nasc.vessels defined in settings.
+      # Deep backscatter will be apportioned separately below 30m and species-specific density will
+      # be added back prior to biomass estimation.
+      # Then, set cps.nasc to a fixed depth value (nasc.depth.deep), and compute deep CPS NASC as the
       # difference between all CPS nasc (cps.nasc.orig) and shallow nasc (e.g., NASC.20)
       mutate(cps.nasc = purrr::pluck(., nasc.depth.deep),
              cps.nasc.deep = cps.nasc.orig - cps.nasc)
-    
-    # Check that the correction is correct
-    # cps.nasc.deep + cps.nasc == cps.nasc.orig
     
     # Compare cps.nasc and deep.cps.nasc to look for potential errors
     check.deep.nasc <- ggplot(nasc.nearshore, aes(cps.nasc, cps.nasc.deep)) + 
@@ -132,10 +129,10 @@ if (process.nearshore) {
   }
   
   # Define missing variables in the trawl data
-  if (!"sample.type" %in% names(clf)) clf$sample.type <- "Trawl"
-  if (!"sample.type" %in% names(hlf)) hlf$sample.type <- "Trawl"
+  if (!"sample.type" %in% names(clf))      clf$sample.type <- "Trawl"
+  if (!"sample.type" %in% names(hlf))      hlf$sample.type <- "Trawl"
+  if (!"cluster"     %in% names(hlf))      hlf$cluster <- hlf$haul
   if (!"sample.type" %in% names(lf.final)) lf.final$sample.type <- "Trawl"
-  if (!"cluster" %in% names(hlf)) hlf$cluster <- as.numeric(NA)
   
   if (use.seine.data) {
     # Process purse seine data
@@ -163,31 +160,46 @@ if (process.nearshore) {
       lf.final.seine <- filter(lf.final.seine, cluster %in% unique(clf.seine$cluster))
     }
     
-    # Combine clf, hlf, and clf.seine 
-    clf.ns <- clf %>%
-      bind_rows(clf.seine) %>% 
-      filter(sample.type %in% catch.source.ns)
+    # Combine clf and clf.seine 
+    if (cluster.source["NS"] == "cluster") {
+      # If using clusters, combine with clf
+      clf.ns <- clf %>%
+        bind_rows(clf.seine) %>% 
+        filter(sample.type %in% catch.source.ns)
+      
+      # If using clusters, combine with lf.final
+      lf.final.ns <- lf.final %>% 
+        bind_rows(lf.final.seine) %>% 
+        filter(sample.type %in% catch.source.ns)
+      
+      # Combine super clusters from the core and nearshore regions
+      super.clusters.ns <- bind_rows(super.clusters, super.clusters.ns) %>% 
+        filter(sample.type %in% catch.source.ns)
+      
+    } else {
+      # Else, combine with individual hauls
+      clf.ns <- hlf %>% 
+        ungroup() %>% 
+        bind_rows(clf.seine) %>% 
+        filter(sample.type %in% catch.source.ns) %>% 
+        select(cluster, everything(), -haul)
+      
+      # If using hauls, combine with lf.final but first rename haul to cluster
+      lf.final.ns <- lf.final %>% 
+        select(-cluster) %>% 
+        rename(cluster = haul) %>% 
+        bind_rows(lf.final.seine) %>% 
+        filter(sample.type %in% catch.source.ns)
+      
+      # Combine super clusters from the core and nearshore regions
+      super.clusters.ns <- super.hauls %>% 
+        select(-cluster) %>% 
+        rename(cluster = haul) %>%
+        bind_rows(super.clusters.ns) %>% 
+        filter(sample.type %in% catch.source.ns)
+    }
     
-    hlf.ns <- hlf %>% 
-      ungroup() %>% 
-      bind_rows(clf.seine) %>% 
-      filter(sample.type %in% catch.source.ns)  
-    
-    lf.final.ns <- lf.final %>% 
-      bind_rows(lf.final.seine) %>% 
-      filter(sample.type %in% catch.source.ns)
-    
-    # Combine super clusters from the core and nearshore regions
-    super.hauls.ns    <- bind_rows(super.hauls, super.clusters.ns) %>% 
-      filter(sample.type %in% catch.source.ns)
-    
-    super.clusters.ns <- bind_rows(super.clusters, super.clusters.ns) %>% 
-      filter(sample.type %in% catch.source.ns)
-    
-    # Save super clusters and hauls
-    save(super.clusters.ns, super.hauls.ns,
-         file = here("Output/super_clusters_hauls_ns.Rdata"))
-    
+    # RESUME HERE ----------------
     # Augment clf, hlf, and lf.final.ns and other objects using alternative data sources (e.g., captain's log)
     if (use.pseudosets) {
       source(here("Code/create_pseudo_sets.R"))
@@ -195,21 +207,14 @@ if (process.nearshore) {
     
   } else {
     # Use only trawl data to partition nearshore backscatter
-    clf.ns <- clf 
-    
-    hlf.ns <- hlf 
-    
-    lf.final.ns <- lf.final 
-    
-    # Combine super clusters from the core and nearshore regions
-    super.hauls.ns    <- super.hauls
-    
+    clf.ns            <- clf 
+    lf.final.ns       <- lf.final 
     super.clusters.ns <- super.clusters
-    
-    # Save super clusters and hauls
-    save(super.clusters.ns, super.hauls.ns,
-         file = here("Output/super_clusters_hauls_ns.Rdata"))
   }
+  
+  # Save super clusters and hauls
+  save(super.clusters.ns, 
+       file = here("Output/super_clusters_ns.Rdata"))
   
   # Convert nearshore backscatter to sf 
   nasc.nearshore.sf <- nasc.nearshore %>% 
@@ -218,8 +223,7 @@ if (process.nearshore) {
   # In some years (e.g., 2307RL and 2407RL), Lisa Marie extended transects and purse seine sampling well beyond
   # the planned transects in the nearshore region. This code section removes nearshore acoustic intervals 
   # that extend beyond the nearshore survey footprint for those surveys.
-  
-  # Consider adding a variable clip.nearshore.intervals to settings since this is buried in the code.
+
   if (as.numeric(survey.year) >= 2023) {
     ## Retain nearshore intervals that intersect the nearshore mask
     nasc.nearshore.sf.sub <- nasc.nearshore.sf %>% 
@@ -232,19 +236,14 @@ if (process.nearshore) {
     # Convert reduced nearshore backscatter to sf
     nasc.nearshore.sf <- nasc.nearshore %>% 
       st_as_sf(coords = c("long", "lat"), crs = crs.geog)
-    
-    # mapview(nearshore_mask) +
-    #   mapview(nasc.nearshore.sf) +
-    #   mapview(filter(transects.sf, Type == "Nearshore"), color = "red")
   }
   
   # Save after processing nearshore
-  save(clf.ns, hlf.ns, super.clusters.ns, super.hauls.ns, lf.final.ns, 
+  save(clf.ns, super.clusters.ns, lf.final.ns, 
        file = here("Output/clf_nearshore.Rdata"))
   
   # Write clf.ns to CSV
   write_csv(clf.ns, file = here("Output/clf_nearshore.csv"))
-  write_csv(hlf.ns, file = here("Output/hlf_nearshore.csv"))
   
   # Assign backscatter to trawl clusters ------------------------------------
   saveRDS(nasc.nearshore, here("Output/nasc_match_ns.rds"))

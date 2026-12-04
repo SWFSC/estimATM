@@ -136,6 +136,10 @@ if (get.db) {
 ```{r format-seine-data}
 # Source script to format data from trawl database
 source(here("Code/format_seine_database.R"))
+
+# Save formatted data
+save(sets.all, set.catch.all, set.lengths.all, spp.codes,
+     file = here("Data/Seine/seine_data_formatted.Rdata"))
 ```
 
 ```{r process-set-data}

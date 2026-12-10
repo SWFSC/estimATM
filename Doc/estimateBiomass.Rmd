@@ -7682,7 +7682,7 @@ if (combine.regions) {
 }
 ```
 
-#### Abundande-by-length table
+#### Abundance-by-length table
 
 (ref:l-freq-summ-anch-c) Abundance versus standard length (cm) for the central stock of Northern Anchovy (_Engraulis mordax_).
 

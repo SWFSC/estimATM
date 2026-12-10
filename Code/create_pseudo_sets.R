@@ -4,7 +4,6 @@ sets.pseudo <- read_csv(seine.pseudo.name) %>%
   arrange(datetime) %>% 
   # Create new cluster/haul numbers
   mutate(cluster = max(clf.ns$cluster) + as.numeric(as.factor(id)),
-         # haul    = max(hlf.ns$haul) + as.numeric(as.factor(id)),
          sample.type = "Pseudo set") %>%
   project_df(to = crs.proj) 
 
@@ -51,52 +50,41 @@ clf.ns.pseudo <- sets.pseudo %>%
   select(cluster, sample.type, long, lat, X, Y, pseudo.cluster) %>% 
   left_join(select(clf.ns, -(sample.type:Y)), by = c("pseudo.cluster" = "cluster")) 
 
-# Combine clf, hlf, and pseudo sets 
-clf.ns <- clf.ns %>%
-  bind_rows(clf.ns.pseudo) %>%
-  select(-pseudo.cluster)
-
-# Visually inspect matching, species proportions, etc.
-clf.ns.sf <- st_as_sf(clf.ns, coords = c("long","lat"), crs = 4326)
-# mapview(clf.ns.sf, zcol = "sample.type")
-
-
-# RESUME HERE------------------
+# # Combine clf, hlf, and pseudo sets 
+# clf.ns <- clf.ns %>%
+#   bind_rows(clf.ns.pseudo) %>%
+#   select(-pseudo.cluster)
+# 
+# # Visually inspect matching, species proportions, etc.
+# clf.ns.sf <- st_as_sf(clf.ns, coords = c("long","lat"), crs = 4326)
+# # mapview(clf.ns.sf, zcol = "sample.type")
 
 # Filter lf.final to only include clusters in the pseudo set list
 # Then, update cluster numbers to use the pseudo sets
 # load(here("Output/cluster_length_frequency_tables.Rdata"))
-
 lf.pseudo.ns <- lf.final %>% 
   # Rename haul to cluster, since matching is done on individual hauls in this case
   select(-cluster) %>% 
-  rename(cluster = haul) %>% 
-  filter(cluster %in% unique(sets.pseudo$pseudo.cluster)) %>% 
+  rename(pseudo.cluster = haul) %>% 
+  filter(pseudo.cluster %in% unique(sets.pseudo$pseudo.cluster)) %>% 
+  left_join(select(sets.pseudo, pseudo.cluster, cluster)) %>% 
+  select(cluster, everything(), -pseudo.cluster) %>% 
   arrange(scientificName, cluster, lf.labels) %>%
   mutate(sample.type = "Pseudo set")
 
-# Add pseudo set lf to lf.final.ns
-lf.final.ns <- lf.final.ns %>% 
-  bind_rows(lf.pseudo.ns) %>% 
-  arrange(scientificName, cluster, lf.labels)
+# # Add pseudo set lf to lf.final.ns
+# lf.final.ns <- lf.final.ns %>% 
+#   bind_rows(lf.pseudo.ns) %>% 
+#   arrange(scientificName, cluster, lf.labels)
 
 # Combine super clusters from the core and nearshore regions
 super.clusters.pseudo <- sets.pseudo %>% 
   select(cluster, sample.type, long, lat, X, Y)
 
-super.clusters.ns <- bind_rows(super.clusters.ns, super.clusters.pseudo)
-
-# ggplot(super.clusters.ns, aes(long, lat, color = sample.type)) +
-#   geom_point() + coord_map()
-
-# Save super clusters and hauls
-save(super.clusters.ns, 
-     file = here("Output/super_clusters_ns.Rdata"))
-
 # Calculate length frequencies for each species and pseudo set cluster --------------------
 # Create a list for storing final species-specific cluster results
-cluster.final.pseudo <-  list() # clf.ns.pseudo
-lf.final.pseudo      <-  data.frame() # lf.pseudo.ns
+cluster.final.pseudo <-  list() 
+lf.final.pseudo      <-  data.frame() 
 
 # Subset lengths to include only species present in pseudo sets
 lengths.pseudo <- lengths  %>% 
@@ -109,10 +97,6 @@ for (i in cps.spp.ns) {
   lf.df.pseudo <- data.frame()
   
   for (ii in unique(sets.pseudo$cluster)) {
-    # i = "Engraulis mordax"
-    # i = "Sardinops sagax"
-    #ii = 169
-    
     # Get haul corresponding to pseudo.hull[ii]
     cluster.pseudo <- sets.pseudo$pseudo.cluster[sets.pseudo$cluster == ii]
     # Subset specimen data by species and trawl cluster
@@ -146,7 +130,7 @@ for (i in cps.spp.ns) {
   # Get estimated numbers of individuals for each haul
   n.summ.haul.pseudo <- data.frame()
   
-  for (jj in sets.pseudo$cluster){
+  for (jj in unique(sets.pseudo$cluster)){
     # jj = 167
     n.summ.haul.jj <- n.summ.haul %>% 
       ungroup() %>% 
@@ -156,37 +140,24 @@ for (i in cps.spp.ns) {
              cluster == sets.pseudo$pseudo.cluster[sets.pseudo$cluster == jj]) %>% 
       mutate(cluster = jj)
     
+    # Create df for species with no catch present
+    if (nrow(n.summ.haul.jj) == 0){
+      n.summ.haul.jj <- data.frame(
+        scientificName = i,
+        cluster = jj,
+        num = 0)
+    }
+    
     n.summ.haul.pseudo <- rbind(n.summ.haul.pseudo, n.summ.haul.jj)
   }
-  
-  # Create df for species with no catch present
-  if (nrow(n.summ.haul.pseudo) == 0) {
-    n.summ.haul.pseudo <- data.frame(
-      scientificName = i,
-      cluster = ii,
-      num = 0
-    )
-  }
-  
-  # RESUME HERE -----------
   
   # Add estimated total number of individuals in each cluster (based on subsample weight) 
   # to the length frequency data frame
   lf.df.pseudo <- left_join(lf.df.pseudo, n.summ.haul.pseudo) %>% 
     rename(spp.num = num) %>% 
     replace_na(list(spp.num = 0)) %>%
-    mutate(counts = f * spp.num) 
-  
-  # Summarise lengths by cluster, to filter subsequent data frames
-  lf.df.pseudo.summ <- lf.df.pseudo %>% 
-    group_by(cluster, haul) %>% 
-    summarise(nIndiv = sum(counts)) %>% 
-    filter(nIndiv > 0)
-  
-  # Calculate the estimated number of individuals in each size class
-  lf.df.pseudo <- lf.df.pseudo %>% 
-    mutate(counts = f * spp.num) %>% 
-    filter(is.na(cluster) == FALSE)
+    mutate(counts = f * spp.num,
+           sample.type = "Pseudo set") 
   
   # Combine length frequency data for plotting later
   lf.final.pseudo <- bind_rows(lf.final.pseudo, lf.df.pseudo)
@@ -199,104 +170,66 @@ for (i in cps.spp.ns) {
     mutate('(all)' = sum(c_across(all_of(lf.labels)))) %>% 
     arrange(cluster)
   
-  lf.table.h <- pivot_wider(lf.df.pseudo, id_cols = haul, names_from = lf.labels, 
-                            values_from = counts, values_fn = sum) %>% 
-    rowwise(haul) %>%
-    mutate('(all)' = sum(c_across(all_of(lf.labels)))) %>% 
-    arrange(haul)
-  
   # Convert counts to relative frequencies
   lf.table[ ,2:ncol(lf.table)] <- lf.table[ , 2:ncol(lf.table)]/lf.table$`(all)`
-  lf.table.h[ ,2:ncol(lf.table.h)] <- lf.table.h[ , 2:ncol(lf.table.h)]/lf.table.h$`(all)`
-  
+
   # Rename columns
   names(lf.table)[2:ncol(lf.table)] <- paste0("L",names(lf.table)[2:ncol(lf.table)])
-  # lf.table <- left_join(select(cluster.mid, cluster), lf.table)
-  
-  names(lf.table.h)[2:ncol(lf.table.h)] <- paste0("L",names(lf.table.h)[2:ncol(lf.table.h)])
-  # lf.table.h <- left_join(select(haul.mid, haul), lf.table.h) %>% 
-  #   ungroup() %>% 
-  #   select(-cluster)
   
   # Replace NA values with zeros
   lf.table[is.na(lf.table)] <- 0
-  lf.table.h[is.na(lf.table.h)] <- 0
   
   # Add length frequencies for each species to clf for final analysis
-  clf.pseudo.final <- left_join(clf.ns.pseudo, lf.table, by = 'cluster')
-  hlf.pseudo.final <- left_join(hlf.ns.pseudo, lf.table.h, by = "haul")
+  clf.pseudo.final <- left_join(clf.ns.pseudo, lf.table, by = 'cluster') %>% 
+    select(-pseudo.cluster)
   
   # Add the species name to clf (for plotting)
   clf.pseudo.final$species <- i
-  hlf.pseudo.final$species <- i
   
   # Write final data frame to .csv for each species
   write_csv(clf.pseudo.final,
             file = paste0(here("Output/cluster_length_frequency_pseudo_"), 
                           i, "_",survey.name, ".csv"))
-  write_csv(hlf.pseudo.final,
-            file = paste0(here("Output/haul_length_frequency_pseudo_"), 
-                          i, "_",survey.name, ".csv"))
   
   # Add species-specific results to list of results
   cluster.final.pseudo[[i]] <- clf.pseudo.final
-  haul.final.pseudo[[i]]    <- hlf.pseudo.final
   
   # Plot length frequencies by species and cluster
   lf.plot.pseudo <- ggplot(lf.df.pseudo, aes(lf.labels, counts)) + geom_bar(stat = 'identity') + 
-    facet_wrap(~cluster,scales = 'free_y') + theme_bw() + 
-    xlab("Standard length (cm)") + ylab("Counts") + ggtitle(i)
-  
-  lf.plot.haul.pseudo <- ggplot(lf.df.pseudo, aes(lf.labels, counts)) + geom_bar(stat = 'identity') + 
-    facet_wrap(~haul,scales = 'free_y') + theme_bw() + 
+    facet_wrap(~cluster, scales = 'free_y') + theme_bw() + 
     xlab("Standard length (cm)") + ylab("Counts") + ggtitle(i)
   
   # Save plot
   ggsave(lf.plot.pseudo, 
          filename = paste0(here("Figs/fig_cluster_length_frequency_pseudo_"), i, ".png"),
          height = 7, width = 10)
-  
-  ggsave(lf.plot.haul.pseudo, 
-         filename = paste0(here("Figs/fig_haul_length_frequency_pseudo_"), i, ".png"),
-         height = 7, width = 10)
   }
 }
 
-# Calculate cluster length frequencies for purse seine data ---------------
+# Calculate cluster length frequencies for pseudo set data ---------------
 # Calculate numeric abundance by species and set
-n.summ.pseudo <- n.summ.haul %>%
-  filter(haul %in% sets.pseudo$pseudo.haul) %>% 
+n.summ.pseudo <- n.summ.haul %>% 
   ungroup() %>% 
-  rename(pseudo.haul = haul) %>% 
-  select(-cluster) %>% # Remove cluster for now
-  left_join(select(sets.pseudo, pseudo.haul, haul)) %>%
-  left_join(select(sets.pseudo, haul, cluster)) %>%
-  select(scientificName, cluster, haul, num) %>% 
-  arrange(scientificName, haul)
+  select(-cluster) %>%
+  rename(pseudo.cluster = haul) %>%
+  left_join(select(sets.pseudo, pseudo.cluster, cluster)) %>% 
+  filter(cluster %in% sets.pseudo$cluster) %>% 
+  mutate(sample.type = "Pseudo set") %>% 
+  select(-pseudo.cluster)
 
 # Summarise weights and sigmas by haul
 l.summ.pseudo <- l.summ.haul %>%
-  filter(haul %in% sets.pseudo$pseudo.haul) %>% 
-  # left_join(n.summ.pseudo) %>%
   ungroup() %>% 
-  rename(pseudo.haul = haul) %>% 
-  select(-cluster) %>% # Remove cluster for now
-  left_join(select(sets.pseudo, pseudo.haul, haul)) %>%
-  left_join(select(sets.pseudo, haul, cluster)) %>%
-  select(-pseudo.haul) %>% 
-  select(scientificName, cluster, haul, everything()) %>% 
-  arrange(scientificName, haul)
+  select(-cluster) %>%
+  rename(cluster = haul) %>%
+  filter(cluster %in% sets.pseudo$pseudo.cluster) %>% 
+  select(scientificName, cluster, everything()) %>% 
+  arrange(scientificName, cluster)
   
-# Save updated objects
-save(n.summ.pseudo, l.summ.pseudo,
-     file = here("Output/seine_summaries_pseudo.Rdata"))
-save(cluster.final.pseudo,
-     file = here("Output/cluster_length_frequency_all_pseudo.Rdata"))
-save(haul.final.pseudo,
-     file = here("Output/haul_length_frequency_all_pseudo.Rdata"))
-save(lf.final.pseudo,
-     file = here("Output/cluster_length_frequency_tables_pseudo.Rdata"))
-
-# Save super clusters and hauls
-save(super.clusters.ns, super.hauls.ns,
-     file = here("Output/super_clusters_hauls_ns.Rdata"))
+# # Save updated objects
+# save(n.summ.pseudo, l.summ.pseudo,
+#      file = here("Output/seine_summaries_pseudo.Rdata"))
+# save(cluster.final.pseudo,
+#      file = here("Output/cluster_length_frequency_all_pseudo.Rdata"))
+# save(lf.final.pseudo,
+#      file = here("Output/cluster_length_frequency_tables_pseudo.Rdata"))

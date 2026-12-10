@@ -40,9 +40,6 @@ set.clusters <- select(sets, key.set, date, datetime, vessel.name, lat, long, sa
     cluster.source["NS"] == "cluster" ~ max(clf$cluster) + as.numeric(as.factor(key.set)),
     TRUE ~ max(hlf$haul) + as.numeric(as.factor(key.set))),
     sample.type = "Purse seine") %>%
-  # mutate(cluster = max(cluster.mid$cluster) + as.numeric(as.factor(key.set)),
-  #        haul    = max(haul.mid$haul) + as.numeric(as.factor(key.set)),
-  #        sample.type = "Purse seine") %>%
   project_df(to = crs.proj)
 
 # Plot purse seine sets retained in the analysis
@@ -314,7 +311,8 @@ lengths.seine <- bind_cols(lengths.seine, select(ts.df.seine, -species, -TL)) %>
 n.summ.set <- lengths.seine %>%
   group_by(scientificName, cluster) %>%
   tally(name = "num") %>%
-  ungroup()
+  ungroup() %>% 
+  mutate(sample.type = "Purse seine")
 
 # Summarise weights and sigmas by haul
 l.summ.set <- lengths.seine %>%
@@ -659,3 +657,5 @@ save(cluster.final.seine,
      file = here("Output/cluster_length_frequency_all_seine.Rdata"))
 save(lf.final.seine,
      file = here("Output/cluster_length_frequency_tables_seine.Rdata"))
+save(super.clusters.ns,
+     file = here("Output/super_clusters_hauls_ns.Rdata"))

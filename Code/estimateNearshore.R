@@ -2298,33 +2298,46 @@ nasc.colors.all <- nasc.colors[sort(nasc.levels.all)]
 
 if (save.figs) {
   # Get acoustic proportions for mapping pie charts
-  if (cluster.source["NS"] == "cluster") {
-    acoustic.prop.indiv.ns <- clf.ns %>%
-      filter(!is.na(CPS.wg), CPS.wg > 0) %>% 
-      filter(cluster %in% unique(nasc.nearshore$cluster)) %>% 
-      select(cluster, lat, long, prop.anch, prop.jack, prop.her,
-             prop.mack, prop.sar, prop.rher, prop.smelt, sample.type) %>% 
-      replace(. == 0, 0.0000001) %>% 
-      # replace(is.na(.), 0) %>% 
-      project_df(to = crs.proj)
-    
-    cluster.zero.ns <- clf.ns %>%
-      filter(cluster %in% unique(nasc.nearshore$cluster),
-             CPS.wg == 0)
-  } else {
-    acoustic.prop.indiv.ns <- hlf.ns %>%
-      filter(!is.na(CPS.wg), CPS.wg > 0) %>% 
-      filter(haul %in% unique(nasc.nearshore$haul)) %>% 
-      select(haul, lat, long, prop.anch, prop.jack, prop.her,
-             prop.mack, prop.sar, prop.rher, prop.smelt, sample.type) %>% 
-      replace(. == 0, 0.0000001) %>% 
-      # replace(is.na(.), 0) %>% 
-      project_df(to = crs.proj)
-    
-    haul.zero.ns <- hlf.ns %>%
-      filter(haul %in% unique(nasc.nearshore$haul),
-             CPS.wg == 0)
-  }
+  acoustic.prop.indiv.ns <- clf.ns %>%
+    filter(!is.na(CPS.wg), CPS.wg > 0) %>% 
+    filter(cluster %in% unique(nasc.nearshore$cluster)) %>% 
+    select(cluster, lat, long, prop.anch, prop.jack, prop.her,
+           prop.mack, prop.sar, prop.rher, prop.smelt, sample.type) %>% 
+    replace(. == 0, 0.0000001) %>% 
+    # replace(is.na(.), 0) %>% 
+    project_df(to = crs.proj)
+  
+  cluster.zero.ns <- clf.ns %>%
+    filter(cluster %in% unique(nasc.nearshore$cluster),
+           CPS.wg == 0)
+  
+  # if (cluster.source["NS"] == "cluster") {
+  #   acoustic.prop.indiv.ns <- clf.ns %>%
+  #     filter(!is.na(CPS.wg), CPS.wg > 0) %>% 
+  #     filter(cluster %in% unique(nasc.nearshore$cluster)) %>% 
+  #     select(cluster, lat, long, prop.anch, prop.jack, prop.her,
+  #            prop.mack, prop.sar, prop.rher, prop.smelt, sample.type) %>% 
+  #     replace(. == 0, 0.0000001) %>% 
+  #     # replace(is.na(.), 0) %>% 
+  #     project_df(to = crs.proj)
+  #   
+  #   cluster.zero.ns <- clf.ns %>%
+  #     filter(cluster %in% unique(nasc.nearshore$cluster),
+  #            CPS.wg == 0)
+  # } else {
+  #   acoustic.prop.indiv.ns <- hlf.ns %>%
+  #     filter(!is.na(CPS.wg), CPS.wg > 0) %>% 
+  #     filter(haul %in% unique(nasc.nearshore$haul)) %>% 
+  #     select(haul, lat, long, prop.anch, prop.jack, prop.her,
+  #            prop.mack, prop.sar, prop.rher, prop.smelt, sample.type) %>% 
+  #     replace(. == 0, 0.0000001) %>% 
+  #     # replace(is.na(.), 0) %>% 
+  #     project_df(to = crs.proj)
+  #   
+  #   haul.zero.ns <- hlf.ns %>%
+  #     filter(haul %in% unique(nasc.nearshore$haul),
+  #            CPS.wg == 0)
+  # }
   
   # Map backscatter
   nasc.map.cps.ns <- base.map +
@@ -2358,83 +2371,37 @@ if (save.figs) {
   save(nasc.map.cps.ns, file = here("Output/nasc_plot_cps_ns.Rdata"))
   
   # Create purse seine pie chart map
-  if (cluster.source["NS"] == "cluster") {
-    acoustic.prop.ns <- base.map +
-      # Plot transects data
-      geom_sf(data = filter(transects.sf, Type == "Nearshore"), 
-              size = 0.5, colour = "gray70", 
-              alpha = 0.75, linetype = "dashed") +
-      # plot ship track data
-      geom_sf(data = nav.paths.ns, colour = "gray50", size = 0.5, alpha = 0.5) +
-      # Plot trawl pies
-      geom_scatterpie(data = acoustic.prop.indiv.ns, 
-                      aes(X, Y, group = cluster, r = pie.radius, colour = sample.type),
-                      cols = c("prop.anch","prop.jack","prop.her",
-                               "prop.mack","prop.rher","prop.sar",
-                               "prop.smelt"),
-                      alpha = 0.8) +
-      # Plot empty trawl locations
-      geom_point(data = cluster.zero.ns, aes(X, Y),
-                 size = 3, shape = 21, fill = 'black', colour = 'white') +
-      # Configure trawl scale
-      scale_fill_manual(name = 'Species',
-                        labels = c("Anchovy", "J. mackerel", "P. herring",
-                                   "P. mackerel", "R. herring", "Sardine",
-                                   "Smelt"),
-                        values = c(anchovy.color, jack.mack.color, pac.herring.color,   
-                                   pac.mack.color, rnd.herring.color, sardine.color,
-                                   smelt.color)) +
-      # Configure pie outline colors
-      scale_colour_manual(name = "Sample type", 
-                          labels = c("Purse seine", "Trawl", "Pseudo set"),
-                          values = c("Purse seine" = seine.color, 
-                                     "Trawl" = trawl.color,
-                                     "Pseudo set" = pseudo.color),
-                          guide = "none") +
-      # Configure legend guides
-      guides(fill = guide_legend(), size = guide_legend()) +
-      coord_sf(crs = crs.proj, 
-               xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
-               ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
-  } else {
-    acoustic.prop.ns <- base.map +
-      # Plot transects data
-      geom_sf(data = filter(transects.sf, Type == "Nearshore"), 
-              size = 0.5, colour = "gray70", 
-              alpha = 0.75, linetype = "dashed") +
-      # plot ship track data
-      geom_sf(data = nav.paths.ns, colour = "gray50", size = 0.5, alpha = 0.5) +
-      # Plot trawl pies
-      geom_scatterpie(data = acoustic.prop.indiv.ns, 
-                      aes(X, Y, group = haul, r = pie.radius, colour = sample.type),
-                      cols = c("prop.anch","prop.jack","prop.her",
-                               "prop.mack","prop.rher","prop.sar",
-                               "prop.smelt"),
-                      alpha = 0.8) +
-      # Plot empty trawl locations
-      geom_point(data = haul.zero.ns, aes(X, Y),
-                 size = 3, shape = 21, fill = 'black', colour = 'white') +
-      # Configure trawl scale
-      scale_fill_manual(name = 'Species',
-                        labels = c("Anchovy", "J. mackerel", "P. herring",
-                                   "P. mackerel", "R. herring", "Sardine",
-                                   "Smelt"),
-                        values = c(anchovy.color, jack.mack.color, pac.herring.color,   
-                                   pac.mack.color, rnd.herring.color, sardine.color,
-                                   smelt.color)) +
-      # Configure pie outline colors
-      scale_colour_manual(name = "Sample type", 
-                          labels = c("Purse seine", "Trawl", "Pseudo set"),
-                          values = c("Purse seine" = seine.color, 
-                                     "Trawl" = trawl.color,
-                                     "Pseudo set" = pseudo.color),
-                          guide = "none") +
-      # Configure legend guides
-      guides(fill = guide_legend(), size = guide_legend()) +
-      coord_sf(crs = crs.proj, 
-               xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
-               ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
-  }
+  acoustic.prop.ns <- base.map +
+    # Plot transects data
+    geom_sf(data = filter(transects.sf, Type == "Nearshore"), 
+            size = 0.5, colour = "gray70", 
+            alpha = 0.75, linetype = "dashed") +
+    # plot ship track data
+    geom_sf(data = nav.paths.ns, colour = "gray50", size = 0.5, alpha = 0.5) +
+    # Plot trawl pies
+    geom_scatterpie(data = acoustic.prop.indiv.ns, 
+                    aes(X, Y, group = cluster, r = pie.radius, colour = sample.type),
+                    cols = pie.cols.prop[names(pie.cols.prop) %in% pie.spp.seine],
+                    alpha = 0.8) +
+    # Plot empty trawl locations
+    geom_point(data = cluster.zero.ns, aes(X, Y),
+               size = 3, shape = 21, fill = 'black', colour = 'white') +
+    # Configure trawl scale
+    scale_fill_manual(name = 'Species',
+                      labels = unname(pie.labs[names(pie.labs) %in% pie.spp.seine]),
+                      values = unname(pie.colors[names(pie.colors) %in% pie.spp.seine])) +
+    # Configure pie outline colors
+    scale_colour_manual(name = "Sample type", 
+                        labels = c("Purse seine", "Trawl", "Pseudo set"),
+                        values = c("Purse seine" = seine.color, 
+                                   "Trawl" = trawl.color,
+                                   "Pseudo set" = pseudo.color), 
+                        guide = "none") +
+    # Configure legend guides
+    guides(fill = guide_legend(), size = guide_legend()) +
+    coord_sf(crs = crs.proj, 
+             xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
+             ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
   
   # Plot trawl clusters and acoustic proportions for nearshore sampling
   nasc.trawl.acoustic.prop.ns <- plot_grid(nasc.map.cps.ns, acoustic.prop.ns,
@@ -2495,7 +2462,9 @@ if (save.figs) {
                         aes(X, Y, label = cluster, colour = sample.type), 
                         bg.colour = "white", size = 2, fontface = "bold",
                         show.legend = FALSE) +
-        scale_colour_manual(values = c("Trawl" = "blue", "Purse seine" = "red")) +
+        scale_colour_manual(values = c("Trawl" = "blue", 
+                                       "Purse seine" = "red",
+                                       "Pseudo set" = "green")) +
         coord_sf(crs = crs.proj, 
                  xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
                  ylim = c(map.bounds["ymin"], map.bounds["ymax"]))

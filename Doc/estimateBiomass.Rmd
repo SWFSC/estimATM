@@ -155,8 +155,9 @@ resize.map          <- F # Resize map during survey; if T, uses anticipated boun
 extrapolate.biomass <- F # Extrapolate biomass into the nearshore region
 
 # Save workspace image(s) to facilitate debugging
-                         "ns"   = FALSE,
-                         "os"   = FALSE)
+save.output <- c("core" = FALSE,
+                "ns"   = FALSE,
+                "os"   = FALSE)
 ```
 
 ### Survey-specific settings  

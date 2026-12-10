@@ -15,11 +15,14 @@ if(exists("clf.os")) {
 # in the nearshore region
 clf.combo <- distinct(clf.combo)
 
+# Get all species present in the survey area
+pie.spp.combo <- sort(unique(c(pie.spp, pie.spp.ns)))
+
 # Format positive clusters for plotting
 acoustic.prop.indiv.combo <- clf.combo %>%
   filter(!is.na(CPS.wg)) %>% 
   select(cluster, lat, long, prop.anch, prop.jack, prop.her,
-         prop.mack, prop.rher, prop.sar, sample.type) %>% 
+         prop.mack, prop.rher, prop.sar, prop.smelt, sample.type) %>% 
   replace(. == 0, 0.0000001) %>%
   project_df(to = crs.proj) 
 
@@ -38,22 +41,21 @@ acoustic.prop.cluster.combo.final <- base.map +
   geom_scatterpie(data = acoustic.prop.indiv.combo, 
                   aes(X, Y, group = cluster, r = pie.radius,
                       colour = sample.type),
-                  cols = c("prop.anch","prop.her","prop.jack",
-                           "prop.mack","prop.rher","prop.sar"),
+                  cols = pie.cols.prop[names(pie.cols.prop) %in% pie.spp.combo],
                   alpha = 0.8) +
   # Plot empty trawl locations
   geom_point(data = cluster.zero.combo, aes(X, Y),
              size = 3, shape = 21, fill = 'black', colour = 'white') +
   # Configure pie fill colors
-  scale_fill_manual(name = "Species",
-                    labels = c("Anchovy", "P. herring", "J. mackerel",
-                               "P. mackerel", "R. herring", "Sardine"),
-                    values = c(anchovy.color, pac.herring.color, jack.mack.color,  
-                               pac.mack.color, rnd.herring.color, sardine.color)) +
+  scale_fill_manual(name = 'Species',
+                    labels = unname(pie.labs[names(pie.labs) %in% pie.spp.combo]),
+                    values = unname(pie.colors[names(pie.colors) %in% pie.spp.combo])) +
   # Configure pie outline colors
   scale_colour_manual(name = "Sample type", 
-                      labels = c("Purse seine", "Trawl"),
-                      values = c("Purse seine" = seine.color, "Trawl" = trawl.color),
+                      labels = c("Pseudo set", "Purse seine", "Trawl"),
+                      values = c("Pseudo set" = pseudo.color,
+                                 "Purse seine" = seine.color, 
+                                 "Trawl" = trawl.color),
                       guide = "none") +
   coord_sf(crs = crs.proj, 
            xlim = unname(c(map.bounds["xmin"], map.bounds["xmax"])), 

@@ -121,7 +121,7 @@ if (!is.null(cal.vessels)) {
     # Create column defining beam model units
     bm.units <- data.frame(Units = c("C",                    # Temperature
                                      "ppt",                  # Salinity
-                                     "m s$^{-1}$",               # Sound speed
+                                     "$\\text{m s}^{-1}$",    # Sound speed
                                      "dB re 1",              # Transducer gain
                                      "dB re 1",              # Sa correction factor
                                      "deg",                  # Alongship beamwidth

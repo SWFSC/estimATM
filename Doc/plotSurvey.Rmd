@@ -614,6 +614,19 @@ if (sampling.cufes) {
 }
 ```  
 
+```{r process-eDNA}
+if (exists("edna.sample.file")) {
+  edna.stations <- read_xlsx(edna.sample.file) %>% 
+    filter(Type == "SURFACE", Event == "START") %>%  
+    filter(!is.na(lat) & !is.na(long)) %>% 
+    mutate(label = paste("eDNA station:", Waypoint)) %>%
+    project_df(to = crs.proj)
+  
+  edna.sf <- edna.stations %>% 
+    st_as_sf(coords = c("long","lat"), crs = crs.geog)
+}
+```
+
 ```{r process-csv-cps}
 if (sampling.acoustics) {
   # Get fileSnapshot at the beginning of the knit, to compare with the end of the last knit
@@ -1394,7 +1407,7 @@ i.map <- leaflet() %>%
                       "Backscatter-CPS", "Backscatter-CPS (Small)",
                       "Backscatter-Krill", "Backscatter-Krill (Small)",
                       "Backscatter (Large)",
-                      "CTD Casts",
+                      "CTD Casts", "eDNA Samples",
                       "CUFES Egg Density", "CUFES Egg Density-Hake",
                       "CUFES Egg Density-Squid", "CUFES Egg Density-Other",
                       "CUFES (Negative)",
@@ -1573,9 +1586,17 @@ if (exists("ctd.sf"))
   i.map <- i.map %>% 
   # Add trawl catch
   addCircleMarkers(data = ctd.sf, radius = 5, color = "#000000", stroke = TRUE, weight = 2,
+                   opacity = 0.8, fillOpacity = 1, fillColor =  "orange",
+                   popup = ~label, label = ~label,
+                   group =  "CTD Casts") 
+
+if (exists("edna.sf"))
+  i.map <- i.map %>% 
+  # Add trawl catch
+  addCircleMarkers(data = edna.sf, radius = 5, color = "#000000", stroke = TRUE, weight = 2,
                    opacity = 0.8, fillOpacity = 1, fillColor =  "green",
                    popup = ~label, label = ~label,
-                   group =  "CTD Casts")  
+                   group =  "eDNA Samples") 
 
 # Add raster habitat layers
 # ## Potential sardine habitat
@@ -1636,7 +1657,7 @@ i.map <- i.map %>%
               "CUFES Egg Density-Squid", "CUFES Egg Density-Hake", "CUFES (Negative)",
               "Sardine habitat-Probability", "Sardine habitat-Classification", 
               "Chlorophyll", 
-              "CTD Casts","Graticule",
+              "CTD Casts","Graticule", "eDNA Samples",
               "Saildrone Tracks", "Saildrone Positions",
               "State Waters", "Exclusive Economic Zones",
               "Canada MPAs","Mexico MPAs"))
@@ -1925,17 +1946,6 @@ if (file.exists(here("Figs/fig_nasc_cufes_haul_wt.png"))) {
 # Map station sampling data
 
 A map showing the vessel track (gray lines), acoustic transects (black lines), and the locations of nighttime surface trawls (red), daytime midwater trawls (white), underway CTD (UCTD) casts (blue), and CTD casts (green, if present).  
-
-# eDNA stations
-
-```{r process-eDNA}
-if (exists("edna.sample.file")) {
-  edna.stations <- read_xlsx(edna.sample.file) %>% 
-    filter(Type == "SURFACE", Event == "START") %>%  
-    filter(!is.na(lat) & !is.na(long)) %>% 
-    project_df(to = crs.proj)
-}
-```
 
 ```{r map-station-data}
 if (exists("uctd.summ")|exists("ctd.summ")) {

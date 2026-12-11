@@ -18,7 +18,7 @@ pacman::p_load(tidyverse,cowplot,DBI,odbc,RSQLite,scatterpie,ggspatial,vroom,
                readxl,lubridate,rnaturalearth,sf,here,naniar,mapview,xts,terra,
                shadowtext,knitr,ggrepel,fs,leaflet,leaflet.extras,bookdown,
                htmltools,leafem,DT,rworldmap,rworldxtra,lwgeom,htmlwidgets,httr,
-               ncdf4,rerddap,ggiraph,gdtools,xml2,kableExtra,gdtools)
+               ncdf4,rerddap,ggiraph,gdtools,xml2,kableExtra,gdtools,patchwork)
 
 # Install and load required packages from Github -------------------------------
 if (!require("atm")) pak::pkg_install("SWFSC/atm")
@@ -82,7 +82,7 @@ get.nav.sh         <- F # Download NOAA Ship nav data
 save.figs          <- T # Save figures
 copy.files         <- T # Copy data files from data to estimATM directory
 overwrite.files    <- T # Overwrite existing files when copying (not CSV, see below)
-process.csv        <- T # Process acoustic backscatter files
+process.csv        <- F # Process acoustic backscatter files
 process.csv.krill  <- F # Process krill backscatter files
 process.csv.all    <- F # Process all CSV files (F = new files only)
 
@@ -614,6 +614,19 @@ if (sampling.cufes) {
 }
 ```  
 
+```{r process-eDNA}
+if (exists("edna.sample.file")) {
+  edna.stations <- read_xlsx(edna.sample.file) %>% 
+    filter(Type == "SURFACE", Event == "START") %>%  
+    filter(!is.na(lat) & !is.na(long)) %>% 
+    mutate(label = paste("eDNA station:", Waypoint)) %>%
+    project_df(to = crs.proj)
+  
+  edna.sf <- edna.stations %>% 
+    st_as_sf(coords = c("long","lat"), crs = crs.geog)
+}
+```
+
 ```{r process-csv-cps}
 if (sampling.acoustics) {
   # Get fileSnapshot at the beginning of the knit, to compare with the end of the last knit
@@ -734,6 +747,7 @@ if (sampling.acoustics) {
     summarise(
       lat   = lat[1],
       long  = long[1],
+      datetime = min(datetime),
       NASC  = mean(cps.nasc),
       label = paste0('Transect: ', transect[1], "; ",
                      'Distance: ', round(min(dist_m)), "-", round(max(dist_m)), ' m'),
@@ -745,10 +759,12 @@ if (sampling.acoustics) {
     # Create bins for defining point size in NASC plots
     mutate(bin       = cut(NASC, nasc.breaks, include.lowest = TRUE),
            bin.level =  as.numeric(bin)) %>% 
+    mutate(leg = cut(as.numeric(date(datetime)), leg.breaks, labels = FALSE),
+           Leg = paste("Leg", leg)) %>%
     filter(!is.na(bin)) %>% 
     st_as_sf(coords = c("long","lat"), crs = crs.geog) 
   
-  nasc.plot.cps <- project_sf(nasc.cps.sf, crs.proj)
+  nasc.plot.cps <- project_sf(nasc.cps.sf, crs.proj) 
   
   # create acoustic transect labels
   nasc.tx.labels.cps <- nasc.cps %>%
@@ -1391,7 +1407,7 @@ i.map <- leaflet() %>%
                       "Backscatter-CPS", "Backscatter-CPS (Small)",
                       "Backscatter-Krill", "Backscatter-Krill (Small)",
                       "Backscatter (Large)",
-                      "CTD Casts",
+                      "CTD Casts", "eDNA Samples",
                       "CUFES Egg Density", "CUFES Egg Density-Hake",
                       "CUFES Egg Density-Squid", "CUFES Egg Density-Other",
                       "CUFES (Negative)",
@@ -1420,10 +1436,10 @@ if (sampling.cufes) {
   if (nrow(cufes.sf) > 0) 
     i.map <- i.map %>% 
       leaflet::addLegend("bottomleft", colors = cufes.colors, 
-                values = ~sort(unique(cufes.sf$Species)), 
-                labels = cufes.spp.labels, 
-                title = "CUFES Egg Density <br/> (eggs m<sup>-3</sup>)", 
-                opacity = 1, group = "CUFES Egg Density")
+                         values = ~sort(unique(cufes.sf$Species)), 
+                         labels = cufes.spp.labels, 
+                         title = "CUFES Egg Density <br/> (eggs m<sup>-3</sup>)", 
+                         opacity = 1, group = "CUFES Egg Density")
   
   if (nrow(filter(cufes.sf, Species == "AnchovyEggs")) > 0)
     i.map <- i.map %>% 
@@ -1487,10 +1503,10 @@ if (sampling.acoustics) {
                        group = "Backscatter-CPS") %>%
       # Add legends
       leaflet::addLegend("bottomleft", colors = nasc.colors.all, 
-                values = sort(unique(nasc.cps.sf$bin.level)),
-                labels = nasc.labels.all, 
-                title = "CPS Backscatter<br/> (s<sub>A</sub>; m<sup>2</sup> nmi<sup>-2</sup>)", 
-                opacity = 1, group = "Backscatter-CPS")
+                         values = sort(unique(nasc.cps.sf$bin.level)),
+                         labels = nasc.labels.all, 
+                         title = "CPS Backscatter<br/> (s<sub>A</sub>; m<sup>2</sup> nmi<sup>-2</sup>)", 
+                         opacity = 1, group = "Backscatter-CPS")
   
   if (exists("nasc.krill.sf")) {
     if (nrow(filter(nasc.krill.sf, NASC >= 200)) > 0)
@@ -1501,10 +1517,10 @@ if (sampling.acoustics) {
                          label = ~label, popup = ~popup,
                          group = "Backscatter-Krill") %>% 
         leaflet::addLegend("bottomleft", colors = nasc.colors.all, 
-                  values = ~sort(unique(nasc.krill.sf$bin.level)),
-                  labels = nasc.labels.all, 
-                  title = "Krill Backscatter<br/> (s<sub>A</sub>; m<sup>2</sup> nmi<sup>-2</sup>)", 
-                  opacity = 1, group = "Backscatter-Krill")  
+                           values = ~sort(unique(nasc.krill.sf$bin.level)),
+                           labels = nasc.labels.all, 
+                           title = "Krill Backscatter<br/> (s<sub>A</sub>; m<sup>2</sup> nmi<sup>-2</sup>)", 
+                           opacity = 1, group = "Backscatter-Krill")  
   }
   
   if (exists("nasc.krill.sf")) {
@@ -1570,9 +1586,17 @@ if (exists("ctd.sf"))
   i.map <- i.map %>% 
   # Add trawl catch
   addCircleMarkers(data = ctd.sf, radius = 5, color = "#000000", stroke = TRUE, weight = 2,
+                   opacity = 0.8, fillOpacity = 1, fillColor =  "orange",
+                   popup = ~label, label = ~label,
+                   group =  "CTD Casts") 
+
+if (exists("edna.sf"))
+  i.map <- i.map %>% 
+  # Add trawl catch
+  addCircleMarkers(data = edna.sf, radius = 5, color = "#000000", stroke = TRUE, weight = 2,
                    opacity = 0.8, fillOpacity = 1, fillColor =  "green",
                    popup = ~label, label = ~label,
-                   group =  "CTD Casts")  
+                   group =  "eDNA Samples") 
 
 # Add raster habitat layers
 # ## Potential sardine habitat
@@ -1633,7 +1657,7 @@ i.map <- i.map %>%
               "CUFES Egg Density-Squid", "CUFES Egg Density-Hake", "CUFES (Negative)",
               "Sardine habitat-Probability", "Sardine habitat-Classification", 
               "Chlorophyll", 
-              "CTD Casts","Graticule",
+              "CTD Casts","Graticule", "eDNA Samples",
               "Saildrone Tracks", "Saildrone Positions",
               "State Waters", "Exclusive Economic Zones",
               "Canada MPAs","Mexico MPAs"))
@@ -1927,7 +1951,7 @@ A map showing the vessel track (gray lines), acoustic transects (black lines), a
 if (exists("uctd.summ")|exists("ctd.summ")) {
   if (save.figs) {
     # Create Saildrone map
-    sample.map <- base.map +
+    sample.map.base <- base.map +
       geom_sf(data = nav.paths.sf, colour = "gray70") +
       coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
                xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
@@ -1935,29 +1959,59 @@ if (exists("uctd.summ")|exists("ctd.summ")) {
     
     if (exists("nasc.plot.cps")) {
       # Add UCTD casts to map
-      sample.map <- sample.map +
+      sample.map.nasc <- sample.map.base +
+        geom_point(data = nasc.plot.cps, aes(X, Y, colour = Leg), size = 0.01) +
+        coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
+                 xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
+                 ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
+      
+      # Add to all
+      sample.map.all <- sample.map.base +
         geom_point(data = nasc.plot.cps, aes(X, Y), colour = "black", size = 0.01) +
         coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
                  xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
                  ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
+      
+      # Create combo map
+      sample.map.combo <- sample.map.nasc
     }
     
     if (exists("uctd.summ")) {
       # Add UCTD casts to map
-      sample.map <- sample.map +
+      sample.map.uctd <- sample.map.base +
         geom_point(data = uctd.summ, aes(X, Y), shape = 21, fill = "blue") +
         coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
                  xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
                  ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
+      
+      # Add to all
+      sample.map.all <- sample.map.all +
+        geom_point(data = uctd.summ, aes(X, Y), shape = 21, fill = "blue") +
+        coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
+                 xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
+                 ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
+      
+      # Create combo map
+      sample.map.combo <- sample.map.combo + sample.map.uctd
     }
     
     if (exists("ctd.summ")) {
       # Add CTD casts to map
-      sample.map <- sample.map +
+      sample.map.ctd <- sample.map.base +
         geom_point(data = ctd.summ, aes(X, Y), shape = 21, fill = "green") +
         coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
                  xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
                  ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
+      
+      # Add to all
+      sample.map.all <- sample.map.all +
+        geom_point(data = ctd.summ, aes(X, Y), shape = 21, fill = "green") +
+        coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
+                 xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
+                 ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
+      
+      # Create combo map
+      sample.map.combo <- sample.map.combo + sample.map.ctd
     }
     
     if (exists("haul.mid")) {
@@ -1967,39 +2021,80 @@ if (exists("uctd.summ")|exists("ctd.summ")) {
         project_df(to = crs.proj)
       
       # Add surface trawls to map
-      sample.map <- sample.map +
+      sample.map.haul <- sample.map.base +
         geom_point(data = haul.plot, aes(X, Y), shape = 21, fill = "red") +
         coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
                  xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
                  ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
-    }
-    
-    if (exists("haul.midwater")) {
-      haul.mw.plot <- ungroup(haul.midwater) %>% 
-        filter(!is.na(lat) & !is.na(long)) %>% 
-        project_df(to = crs.proj)
       
-      # Add surface trawls to map
-      sample.map <- sample.map +
-        geom_point(data = haul.mw.plot, aes(X, Y), shape = 24, fill = "white") +
+      sample.map.all <- sample.map.all +
+        geom_point(data = haul.plot, aes(X, Y), shape = 21, fill = "red") +
         coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
                  xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
                  ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
+      
+      if (exists("haul.midwater")) {
+        haul.mw.plot <- ungroup(haul.midwater) %>% 
+          filter(!is.na(lat) & !is.na(long)) %>% 
+          project_df(to = crs.proj)
+        
+        # Add surface trawls to map
+        sample.map.haul <- sample.map.haul +
+          geom_point(data = haul.mw.plot, aes(X, Y), shape = 24, fill = "white") +
+          coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
+                   xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
+                   ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
+        
+        sample.map.all <- sample.map.all +
+          geom_point(data = haul.mw.plot, aes(X, Y), shape = 24, fill = "white") +
+          coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
+                   xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
+                   ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
+      }
+      
+      # Create combo map
+      sample.map.combo <- sample.map.combo + sample.map.haul
+    }
+    
+    if (exists("edna.stations")) {
+      # Add surface trawls to map
+      sample.map.edna <- sample.map.base +
+        geom_point(data = edna.stations, aes(X, Y), shape = 24, fill = "green") +
+        coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
+                 xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
+                 ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
+      
+      # Add surface trawls to map
+      sample.map.all <- sample.map.all +
+        geom_point(data = edna.stations, aes(X, Y), shape = 24, fill = "green") +
+        coord_sf(crs = crs.proj, # CA Albers Equal Area Projection
+                 xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
+                 ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
+      
+      # Create combo map
+      sample.map.combo <- sample.map.combo + sample.map.edna
     }
     
     # Save map
-    ggsave(sample.map, file = here("Figs/fig_station_sample_map.png"),
+    ggsave(sample.map.all, file = here("Figs/fig_station_sample_map.png"),
            height = map.height, width = map.width)
+    
+    # Save combo map
+    sample.map.combo <- sample.map.combo +
+      plot_annotation(tag_levels = "a", tag_suffix = ")") +
+      plot_layout(nrow = 1)
+    
+    ggsave(sample.map.combo, file = here("Figs/fig_station_sample_map_combo.png"),
+           height = map.height, width = map.width*4)
   }
 }
 
-if (file.exists(here("Figs/fig_station_sample_map.png"))) {
-  include_graphics(here("Figs/fig_station_sample_map.png"))
+if (file.exists(here("Figs/fig_station_sample_map_combo.png"))) {
+  include_graphics(here("Figs/fig_station_sample_map_combo.png"))
 } else {
   print("No station sample data yet.")
 }
 ```
-
 
 # Map Saildrone data
 

@@ -1,4 +1,5 @@
 # load(here("Output/debug_estimATM_core.Rdata"))
+# use.pseudosets <- FALSE
 
 # Estimate nearshore biomass -----------------------------------------------
 # Remove any existing nearshore backscatter data from memory
@@ -104,16 +105,13 @@ if (process.nearshore) {
     nasc.nearshore <- nasc.nearshore %>%
       # Retain original cps.nasc
       mutate(cps.nasc.orig = cps.nasc) %>%
-      # # Remove deep backscatter from cps.nasc for deep.nasc.vessels defined in settings
-      # # Deep backscatter will be apportioned separately below 30m and species-specific density will
-      # # be added back prior to biomass estimation
-      # Set cps.nasc to a fixed depth value (nasc.depth.deep), and compute deep CPS NASC as the
+      # Remove deep backscatter from cps.nasc for deep.nasc.vessels defined in settings.
+      # Deep backscatter will be apportioned separately below 30m and species-specific density will
+      # be added back prior to biomass estimation.
+      # Then, set cps.nasc to a fixed depth value (nasc.depth.deep), and compute deep CPS NASC as the
       # difference between all CPS nasc (cps.nasc.orig) and shallow nasc (e.g., NASC.20)
       mutate(cps.nasc = purrr::pluck(., nasc.depth.deep),
              cps.nasc.deep = cps.nasc.orig - cps.nasc)
-    
-    # Check that the correction is correct
-    # cps.nasc.deep + cps.nasc == cps.nasc.orig
     
     # Compare cps.nasc and deep.cps.nasc to look for potential errors
     check.deep.nasc <- ggplot(nasc.nearshore, aes(cps.nasc, cps.nasc.deep)) + 
@@ -132,10 +130,10 @@ if (process.nearshore) {
   }
   
   # Define missing variables in the trawl data
-  if (!"sample.type" %in% names(clf)) clf$sample.type <- "Trawl"
-  if (!"sample.type" %in% names(hlf)) hlf$sample.type <- "Trawl"
+  if (!"sample.type" %in% names(clf))      clf$sample.type <- "Trawl"
+  if (!"sample.type" %in% names(hlf))      hlf$sample.type <- "Trawl"
+  if (!"cluster"     %in% names(hlf))      hlf$cluster <- hlf$haul
   if (!"sample.type" %in% names(lf.final)) lf.final$sample.type <- "Trawl"
-  if (!"cluster" %in% names(hlf)) hlf$cluster <- as.numeric(NA)
   
   if (use.seine.data) {
     # Process purse seine data
@@ -163,53 +161,84 @@ if (process.nearshore) {
       lf.final.seine <- filter(lf.final.seine, cluster %in% unique(clf.seine$cluster))
     }
     
-    # Combine clf, hlf, and clf.seine 
-    clf.ns <- clf %>%
-      bind_rows(clf.seine) %>% 
-      filter(sample.type %in% catch.source.ns)
-    
-    hlf.ns <- hlf %>% 
-      ungroup() %>% 
-      bind_rows(clf.seine) %>% 
-      filter(sample.type %in% catch.source.ns)  
-    
-    lf.final.ns <- lf.final %>% 
-      bind_rows(lf.final.seine) %>% 
-      filter(sample.type %in% catch.source.ns)
-    
-    # Combine super clusters from the core and nearshore regions
-    super.hauls.ns    <- bind_rows(super.hauls, super.clusters.ns) %>% 
-      filter(sample.type %in% catch.source.ns)
-    
-    super.clusters.ns <- bind_rows(super.clusters, super.clusters.ns) %>% 
-      filter(sample.type %in% catch.source.ns)
-    
-    # Save super clusters and hauls
-    save(super.clusters.ns, super.hauls.ns,
-         file = here("Output/super_clusters_hauls_ns.Rdata"))
+    # Combine clf and clf.seine 
+    if (cluster.source["NS"] == "cluster") {
+      # If using clusters, combine with clf
+      clf.ns <- clf %>%
+        bind_rows(clf.seine) %>% 
+        filter(sample.type %in% catch.source.ns)
+      
+      # If using clusters, combine with lf.final
+      lf.final.ns <- lf.final %>% 
+        bind_rows(lf.final.seine) %>% 
+        filter(sample.type %in% catch.source.ns)
+      
+      # Combine super clusters from the core and nearshore regions
+      super.clusters.ns <- bind_rows(super.clusters, super.clusters.ns) %>% 
+        filter(sample.type %in% catch.source.ns)
+      
+    } else {
+      # Else, combine with individual hauls
+      clf.ns <- hlf %>% 
+        ungroup() %>% 
+        bind_rows(clf.seine) %>% 
+        filter(sample.type %in% catch.source.ns) %>% 
+        select(cluster, everything(), -haul)
+      
+      # If using hauls, combine with lf.final but first rename haul to cluster
+      lf.final.ns <- lf.final %>% 
+        select(-cluster) %>% 
+        rename(cluster = haul) %>% 
+        bind_rows(lf.final.seine) %>% 
+        filter(sample.type %in% catch.source.ns)
+      
+      # Combine super clusters from the core and nearshore regions
+      super.clusters.ns <- super.hauls %>% 
+        select(-cluster) %>% 
+        rename(cluster = haul) %>%
+        bind_rows(super.clusters.ns) %>% 
+        filter(sample.type %in% catch.source.ns)
+    }
     
     # Augment clf, hlf, and lf.final.ns and other objects using alternative data sources (e.g., captain's log)
     if (use.pseudosets) {
       source(here("Code/create_pseudo_sets.R"))
+      
+      # Add pseudo objects to others
+      clf.ns <- clf.ns %>% 
+        bind_rows(clf.pseudo.final) %>% 
+        filter(sample.type %in% catch.source.ns) %>% 
+        arrange(cluster)
+      
+      # If using hauls, combine with lf.final but first rename haul to cluster
+      lf.final.ns <- lf.final.ns %>% 
+        bind_rows(lf.final.pseudo) %>% 
+        filter(sample.type %in% catch.source.ns) %>% 
+        arrange(cluster, scientificName, lf.bin)
+      
+      # Combine super clusters from the core and nearshore regions
+      super.clusters.ns <- super.clusters.ns %>% 
+        bind_rows(super.clusters.pseudo) %>% 
+        filter(sample.type %in% catch.source.ns) %>% 
+        arrange(cluster)
     }
     
   } else {
     # Use only trawl data to partition nearshore backscatter
-    clf.ns <- clf 
-    
-    hlf.ns <- hlf 
-    
-    lf.final.ns <- lf.final 
-    
-    # Combine super clusters from the core and nearshore regions
-    super.hauls.ns    <- super.hauls
-    
+    clf.ns            <- clf 
+    lf.final.ns       <- lf.final 
     super.clusters.ns <- super.clusters
-    
-    # Save super clusters and hauls
-    save(super.clusters.ns, super.hauls.ns,
-         file = here("Output/super_clusters_hauls_ns.Rdata"))
   }
+  
+  # Save results
+  save(n.summ.set, l.summ.set,
+       file = here("Output/seine_summaries.Rdata"))
+  save(cluster.final.seine,
+       file = here("Output/cluster_length_frequency_all_seine.Rdata"))
+  save(lf.final.seine,
+       file = here("Output/cluster_length_frequency_tables_seine.Rdata"))
+  save(super.clusters.ns,
+       file = here("Output/super_clusters_hauls_ns.Rdata"))
   
   # Convert nearshore backscatter to sf 
   nasc.nearshore.sf <- nasc.nearshore %>% 
@@ -218,8 +247,7 @@ if (process.nearshore) {
   # In some years (e.g., 2307RL and 2407RL), Lisa Marie extended transects and purse seine sampling well beyond
   # the planned transects in the nearshore region. This code section removes nearshore acoustic intervals 
   # that extend beyond the nearshore survey footprint for those surveys.
-  
-  # Consider adding a variable clip.nearshore.intervals to settings since this is buried in the code.
+
   if (as.numeric(survey.year) >= 2023) {
     ## Retain nearshore intervals that intersect the nearshore mask
     nasc.nearshore.sf.sub <- nasc.nearshore.sf %>% 
@@ -232,23 +260,18 @@ if (process.nearshore) {
     # Convert reduced nearshore backscatter to sf
     nasc.nearshore.sf <- nasc.nearshore %>% 
       st_as_sf(coords = c("long", "lat"), crs = crs.geog)
-    
-    # mapview(nearshore_mask) +
-    #   mapview(nasc.nearshore.sf) +
-    #   mapview(filter(transects.sf, Type == "Nearshore"), color = "red")
   }
   
   # Save after processing nearshore
-  save(clf.ns, hlf.ns, super.clusters.ns, super.hauls.ns, lf.final.ns, 
+  save(clf.ns, super.clusters.ns, lf.final.ns, 
        file = here("Output/clf_nearshore.Rdata"))
   
   # Write clf.ns to CSV
   write_csv(clf.ns, file = here("Output/clf_nearshore.csv"))
-  write_csv(hlf.ns, file = here("Output/hlf_nearshore.csv"))
   
   # Assign backscatter to trawl clusters ------------------------------------
   saveRDS(nasc.nearshore, here("Output/nasc_match_ns.rds"))
-  
+
   nasc.match.ns <- nasc.nearshore %>% 
     st_as_sf(coords = c("long","lat"), crs = crs.geog)
   
@@ -256,21 +279,12 @@ if (process.nearshore) {
     st_as_sf(coords = c("long","lat"), crs = crs.geog) %>% 
     filter(sample.type %in% catch.source.ns)
   
-  haul.match.ns <- super.hauls.ns %>% 
-    st_as_sf(coords = c("long","lat"), crs = crs.geog) %>% 
-    filter(sample.type %in% catch.source.ns)
-  
   # Find nearest cluster ----------------------------
   # Returns a vector of nearest clusters
   nearest.cluster.ns <- st_nearest_feature(nasc.match.ns, cluster.match.ns)
-  nearest.haul.ns    <- st_nearest_feature(nasc.match.ns, haul.match.ns)
   
   # Expand clf to match nasc ------------------------
   cluster.ns.sp <- cluster.match.ns[nearest.cluster.ns, ] %>% 
-    select(geometry) %>% 
-    as_Spatial()
-  
-  haul.ns.sp <- haul.match.ns[nearest.haul.ns, ] %>% 
     select(geometry) %>% 
     as_Spatial()
   
@@ -285,8 +299,6 @@ if (process.nearshore) {
   nasc.match.ns <- nasc.match.ns %>% 
     mutate(cluster = cluster.match.ns$cluster[nearest.cluster.ns],
            cluster.distance = distGeo(nasc.ns.sp, cluster.ns.sp)*0.000539957,
-           haul = haul.match.ns$haul[nearest.haul.ns],
-           haul.distance = distGeo(nasc.ns.sp, haul.ns.sp)*0.000539957,
            sample.type = cluster.match.ns$sample.type[nearest.cluster.ns])  
   
   # Remove geometry
@@ -294,14 +306,14 @@ if (process.nearshore) {
   
   # Add clusters and cluster distances to nasc
   nasc.nearshore <- nasc.nearshore %>% 
-    bind_cols(select(nasc.match.ns, cluster, cluster.distance, haul, haul.distance, sample.type))  
+    bind_cols(select(nasc.match.ns, cluster, cluster.distance, sample.type))  
   
-  nasc.cluster.ns.plot <- ggplot(nasc.nearshore, aes(long, lat, colour = factor(cluster))) +
-    geom_point(show.legend = FALSE) +
-    geom_text(data = super.clusters.ns,
-              aes(long, lat, label = factor(cluster),
-                  colour = factor(cluster)), show.legend = FALSE) +
-    coord_map()
+  # ggplot(nasc.nearshore, aes(long, lat, colour = factor(cluster))) +
+  #   geom_point(show.legend = FALSE) +
+  #   geom_text(data = super.clusters.ns,
+  #             aes(long, lat, label = factor(cluster),
+  #                 colour = factor(cluster)), show.legend = FALSE) +
+  #   coord_map()
   
   # nasc.ns.lbc <- filter(nasc.nearshore, vessel.name == "LBC", lat < 34.5)
   # nasc.ns.lm <- filter(nasc.nearshore, vessel.name == "LM", between(lat, 0, 39))
@@ -319,7 +331,7 @@ if (process.nearshore) {
   #             aes(long, lat, label = cluster,
   #                 colour = factor(sample.type)), show.legend = FALSE) +
   #   coord_map()
-  
+
   # Save results of processing
   save(nasc.nearshore, file = here("Data/Backscatter/nasc_nearshore.Rdata"))
   
@@ -355,24 +367,26 @@ nav.paths.ns.sf <- nav.ns.sf %>%
 # mapview(nearshore_mask) + mapview(nav.paths.ns.sf, color = "black")
 
 # Summarize nasc for plotting ---------------------------------------------
-nasc.plot.ns <- nasc.nearshore %>% 
-  select(filename, vessel.name, transect, transect.name, int, 
-         dist_m, datetime, lat, long, cps.nasc) %>% 
-  group_by(filename, vessel.name, transect.name, transect, int) %>% 
+nasc.plot.ns <- nasc.nearshore %>%
+  select(filename, vessel.name, transect, transect.name, int,
+         dist_m, datetime, lat, long, cps.nasc, cluster) %>%
+  group_by(filename, vessel.name, transect.name, transect, int, cluster) %>%
   summarise(
     lat  = lat[1],
     long = long[1],
     NASC = mean(cps.nasc),
     label = paste0('Transect: ', transect[1], "; ",
-                   'Distance: ', round(min(dist_m)), "-", round(max(dist_m)), ' m'),
+                   'Distance: ', round(min(dist_m)), "-", round(max(dist_m)), ' m',
+                   '<b>Cluster: </b>', mean(cluster)),
     popup = paste0('<b>Transect: </b>', transect[1], '<br/>',
                    '<b>Time: </b>', min(datetime), " - ", max(datetime), ' UTC<br/>',
                    '<b>Distance: </b>', round(min(dist_m)), "-", round(max(dist_m)), ' m<br/>',
-                   '<b>NASC: </b>', round(mean(NASC)), ' m<sup>2</sup> nmi<sup>-2</sup>')) %>% 
-  # Create bins for defining point size in NASC plots%>% 
+                   '<b>NASC: </b>', round(mean(NASC)), ' m<sup>2</sup> nmi<sup>-2</sup>', ' m<br/>',
+                   '<b>Cluster: </b>', mean(cluster))) %>%
+  # Create bins for defining point size in NASC plots%>%
   mutate(bin       = cut(NASC, nasc.breaks, include.lowest = TRUE),
-         bin.level =  as.numeric(bin)) %>% 
-  ungroup() %>% 
+         bin.level =  as.numeric(bin)) %>%
+  ungroup() %>%
   project_df(to = crs.proj)
 
 # Convert to sf
@@ -381,6 +395,7 @@ nasc.plot.ns.sf <- nasc.plot.ns %>%
 
 # Plot data coverage
 # ggplot(nasc.plot.ns, aes(long, lat, colour = vessel.name, size = NASC)) + geom_point() +  coord_map()
+# ggplot(nasc.plot.ns, aes(long, lat, colour = factor(cluster), size = NASC)) + geom_point(include.legend=F) +  coord_map()
 
 # Summarize numbers of intervals per trawl cluster
 nasc.nearshore.summ <- nasc.nearshore %>% 
@@ -397,11 +412,26 @@ nasc.super.clusters.ns <- nasc.nearshore %>%
   summarise() %>% 
   st_convex_hull()
 
-nasc.super.hauls.ns <- nasc.nearshore %>% 
-  st_as_sf(coords = c("long","lat"), crs = crs.geog) %>% 
-  group_by(haul, sample.type) %>% 
-  summarise() %>% 
-  st_convex_hull()
+# Convert nearshore super clusters to sf 
+super.clusters.ns.sf <- super.clusters.ns %>%
+  st_as_sf(coords = c("long","lat"), crs = 4326)
+
+# # Examine cluster matching distances 
+# cluster.comp <- mapview(nasc.super.clusters.ns, zcol = "cluster") +
+#   mapview(super.clusters.ns.sf, zcol = "cluster", color = "white") +
+#   mapview(nasc.plot.ns.sf, zcol = "cluster") +
+#   mapview(nav.paths.ns.sf) 
+# 
+# cluster.comp <- cluster.comp@map %>% 
+#   addMeasure(
+#     position = "topleft",
+#     primaryLengthUnit = "kilometers",
+#     secondaryLengthUnit = "miles",
+#     primaryAreaUnit = "hectares",
+#     secondaryAreaUnit = "acres"
+#   )
+# # 
+# mapshot(cluster.comp, url = here("Output/Mapview/cluster-match-comparison.html"))
 
 if (save.figs) {
   nasc.cluster.plot.ns <- base.map +
@@ -425,75 +455,50 @@ if (save.figs) {
              xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
              ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
   
-  nasc.haul.plot.ns <- base.map +
-    # Plot nasc data
-    geom_point(data = nasc.nearshore, aes(X, Y), size = 0.5, show.legend = FALSE) +
-    # Plot convex hull around NASC clusters
-    geom_sf(data = nasc.super.hauls.ns, colour = 'black', alpha = 0.5, show.legend = FALSE) +
-    scale_fill_discrete(name = "Haul") +
-    scale_colour_manual(name = "Haul", values = c("Trawl" = "blue", "Purse seine" = "red",
-                                                  "Pseudo set" = "green")) +
-    # Plot cluster midpoints
-    geom_shadowtext(data = filter(hlf.ns, CPS.num == 0), 
-                    aes(X, Y, label = haul),
-                    colour = 'gray20', bg.colour = "white", size = 2) +
-    # Plot positive trawl cluster midpoints
-    geom_shadowtext(data = filter(hlf.ns, CPS.num > 0, haul %in% nasc.nearshore$haul),
-                    aes(X, Y, label = haul, colour = sample.type),
-                    size = 2, bg.colour = "white", fontface = "bold") +
-    # Plot panel label
-    coord_sf(crs = crs.proj, 
-             xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
-             ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
-  
-  # save trawl plot
+  # Save nearshore cluster plot
   ggsave(nasc.cluster.plot.ns,
          filename = here("Figs/fig_nasc_cluster_map_ns.png"),
          width = map.width, height = map.height)
-  
-  ggsave(nasc.haul.plot.ns,
-         filename = here("Figs/fig_nasc_haul_map_ns.png"),
-         width = map.width, height = map.height)
-  
-  save(nasc.cluster.plot.ns, nasc.haul.plot.ns, file = here("Output/nasc_cluster_plot_ns.Rdata"))
+
+  save(nasc.cluster.plot.ns, file = here("Output/nasc_cluster_plot_ns.Rdata"))
 }
 
 # Map nearshore species proportions -------------------------------------------------------
 if (use.seine.data) {
   # Combine pie chart data from trawls and seines
-  cluster.pie <- bind_rows(cluster.pie, set.pie) 
-  
-  haul.pie <- set.pie %>% 
-    select(-cluster) %>% 
-    bind_rows(haul.pie)
+  if (cluster.source["NS"] == "cluster") {
+    cluster.pie.ns <- bind_rows(cluster.pie, set.pie)
+  } else {
+    cluster.pie.ns <- haul.pie %>% 
+      rename(cluster = haul) %>% 
+      bind_rows(set.pie)
+  }
   
   if (use.pseudosets) {
-    # Calculate pseudo.pies from cluster.pie and haul.pie
+    # Calculate pseudo.pies from cluster.pie
+    pseudo.pie <- cluster.pie.ns %>% 
+      filter(cluster %in% sets.pseudo$pseudo.cluster) %>% 
+      rename(cluster.orig = cluster) %>%  
+      select(-long, -lat, -X, -Y) %>% 
+      left_join(select(sets.pseudo, cluster.orig = pseudo.cluster, cluster, long, lat, X, Y)) %>% 
+      mutate(sample.type = "Pseudo set") %>% 
+      select(cluster, everything(), -cluster.orig)
     
     # Add to existing pie objects
-    
+    cluster.pie.ns <- bind_rows(cluster.pie.ns, pseudo.pie)
   }
   
   # ggplot() +
-  #   geom_text(data = cluster.pie, aes(long, lat, label = cluster, colour = sample.type), show.legend = FALSE) +
-  #   geom_text(data = set.pie, aes(long, lat, label = cluster, colour = sample.type), show.legend = FALSE) +
+  #   geom_text(data = cluster.pie.ns, aes(long, lat, label = cluster, colour = sample.type), show.legend = FALSE) +
   #   coord_map()
 }
 
 # Select only clusters assigned to nasc intervals and included in catch.source.ns
-cluster.pie.ns <- cluster.pie %>%
+cluster.pie.ns <- cluster.pie.ns %>%
   filter(cluster %in% unique(nasc.nearshore$cluster),
          sample.type %in% catch.source.ns)
 
 cluster.pos.ns <- filter(cluster.pie.ns, AllCPS > 0) %>% 
-  arrange(desc(X))
-
-# Select only hauls assigned to nasc intervals and included in catch.source.ns
-haul.pie.ns <- haul.pie %>%
-  filter(haul %in% unique(nasc.nearshore$haul),
-         sample.type %in% catch.source.ns)
-
-haul.pos.ns <- filter(haul.pie.ns, AllCPS > 0) %>% 
   arrange(desc(X))
 
 # Substitute very small value for species with zero catch, just for pie charts
@@ -502,14 +507,8 @@ if (nrow(cluster.pos.ns) > 0) {
     replace(. == 0, 0.0000001) 
 }
 
-if (nrow(haul.pos.ns) > 0) {
-  haul.pos.ns <- haul.pos.ns %>% 
-    replace(. == 0, 0.0000001) 
-}
-
 # Filter for empty trawls
 cluster.zero.ns <- filter(cluster.pie.ns, AllCPS == 0)
-haul.zero.ns    <- filter(haul.pie.ns, AllCPS == 0)
 
 ## NOTE: These plots show proportion of catch by weight, NOT acoustic proportion
 ## The acoustic proportions get plotted below
@@ -518,23 +517,14 @@ haul.zero.ns    <- filter(haul.pie.ns, AllCPS == 0)
 if (save.figs) {
   # Create trawl haul and cluster proportion figures
   source(here("Code/plot_cluster_proportion_wt_nearshore.R"))
-  source(here("Code/plot_haul_proportion_wt_nearshore.R"))
   
   # Combine nasc.cluster.plot and trawl.proportion.plot for report
   nasc.seine.cluster.wt.ns <- plot_grid(nasc.cluster.plot.ns, set.pie.cluster.wt,
                                         nrow = 1, labels = c("a)", "b)"),
                                         align = "hv")
   
-  nasc.seine.haul.wt.ns <- plot_grid(nasc.haul.plot.ns, set.pie.haul.wt,
-                                     nrow = 1, labels = c("a)", "b)"),
-                                     align = "hv")
-  
   ggsave(nasc.seine.cluster.wt.ns,
          filename = here("Figs/fig_nasc_seine_cluster_wt_ns.png"),
-         width = map.width*2, height = map.height)
-  
-  ggsave(nasc.seine.haul.wt.ns,
-         filename = here("Figs/fig_nasc_seine_haul_wt_ns.png"),
          width = map.width*2, height = map.height)
 }
 
@@ -542,14 +532,13 @@ if (save.figs) {
 # Create temporary nearshore nasc object for joining
 nasc.nearshore.tmp <- nasc.nearshore
 
-if (cluster.source["NS"] == "cluster") {
-  nasc.nearshore <- nasc.nearshore.tmp %>% 
-    # left_join(select(clf.ns, -lat, -long, -X, -Y), by = c("cluster" = "cluster"))
-    left_join(select(clf.ns, -lat, -long, -X, -Y, -haul), by = c("cluster" = "cluster"))
-} else {
-  nasc.nearshore <- nasc.nearshore.tmp %>% 
-    left_join(select(hlf.ns, -lat, -long, -X, -Y,-cluster), by = c("haul" = "haul"))
-}
+# Add clf info to nearshore nasc
+nasc.nearshore <- nasc.nearshore %>% 
+  left_join(select(clf.ns, -lat, -long, -X, -Y), by = c("cluster" = "cluster"))
+
+# ggplot(nasc.nearshore, aes(long, lat, colour = factor(cluster))) + geom_point() + coord_map()
+# ggplot(nasc.nearshore, aes(long, lat, colour = factor(cluster))) + geom_point(show.legend=F) + coord_map()
+# ggplot(nasc.nearshore, aes(long, lat, colour = factor(transect))) + geom_point(show.legend=F) + coord_map()
 
 # Save results
 save(nasc.nearshore, file = here("Output/cps_nasc_prop_ns.Rdata"))
@@ -563,6 +552,7 @@ nasc.summ.ns <- nasc.nearshore %>%
     end       = max(datetime),
     duration  = difftime(end, start, units = "hours"),
     n_int     = length(Interval),
+    n_clust   = n_distinct(cluster),
     distance  = length(Interval)*nasc.interval/1852,
     lat       = lat[which.min(long)],
     long      = long[which.min(long)],
@@ -1043,29 +1033,6 @@ for (v in unique(nasc.nearshore$vessel.name)) {
                region = k,
                key = paste(transect.name, grp))
       
-      # # Draw polygons around shallowest transect waypoint for island strata
-      # ns.poly.i <- tx.i.ns %>%
-      #   st_as_sf(coords = c("long","lat"), crs = crs.geog) %>%
-      #   summarise(do_union = F) %>%
-      #   st_cast("LINESTRING") %>%
-      #   st_cast("POLYGON")
-      # 
-      # # Draw polygons around deepest transect waypoint for island strata
-      # ns.poly.o <- tx.o.ns %>%
-      #   st_as_sf(coords = c("long","lat"), crs = crs.geog) %>%
-      #   summarise(do_union = F) %>%
-      #   st_cast("LINESTRING") %>%
-      #   st_cast("POLYGON")
-      
-      # # Combine polygons
-      # ns.poly.k <- ns.poly.o %>%
-      #   st_difference(ns.poly.i) %>%
-      #   st_make_valid() %>%
-      #   ungroup() %>%
-      #   mutate(vessel.name = v,
-      #          area = as.numeric(st_area(.)),
-      #          region = k)
-      
     } else {
       # Else, use the same method as typical mainland transects that relies on NASC extents
       
@@ -1199,19 +1166,6 @@ for (v in unique(nasc.nearshore$vessel.name)) {
         bind_rows(tx.o.ns)   %>%
         mutate(key = paste(transect.name, grp),
                region = k)
-      
-      # ggplot(strata.points.ns.k) + geom_sf()
-      
-      # # Create polygons
-      # ns.poly.k <- strata.points.ns.k %>%
-      #   st_as_sf(coords = c("long","lat"), crs = crs.geog) %>%
-      #   group_by(vessel.name, region) %>%
-      #   summarise(do_union = F) %>%
-      #   st_cast("POLYGON") %>%
-      #   st_make_valid() %>%
-      #   st_difference(st_union(bathy_5m_poly)) %>%
-      #   mutate(area = st_area(.)) %>%
-      #   ungroup()
       
       # Convert to lines
       ns.lines.sf <- strata.points.ns.k %>%
@@ -1436,13 +1390,17 @@ for (i in unique(nearshore.spp$scientificName)) {
     filter(!is.na(stratum)) %>% 
     group_by(scientificName, stock, stratum) %>% 
     summarise(geometry = st_union(x)) %>%
-    ungroup() %>%
     st_difference(nearshore_clip) %>%
     st_intersection(st_transform(nearshore_mask, crs.proj)) %>%
-    # mutate(vessel.name = j) %>% 
-    mutate(area = st_area(.)) %>% 
+    # mutate(area = st_area(.)) %>% 
     # Remove any non-polygon geometries from geometry collections
-    st_collection_extract(type = "POLYGON")
+    st_collection_extract(type = "POLYGON") %>% 
+    group_by(scientificName, stock, stratum) %>% 
+    summarise(geometry = st_union(geometry)) %>% 
+    # Remove any non-polygon geometries from geometry collections
+    st_collection_extract(type = "POLYGON") %>% 
+    ungroup() %>% 
+    mutate(area = st_area(.)) 
   
   # Combine with other polygons ----------------------------------------
   if (exists("strata.nearshore")) {
@@ -1451,6 +1409,9 @@ for (i in unique(nearshore.spp$scientificName)) {
     strata.nearshore <- primary.poly.i
   }
 }
+
+# Combine (union) strata.nearshore (dropped transects may break strata into multiple features)
+# strata.nearshore
 
 # mapview(filter(strata.nearshore, scientificName == "Sardinops sagax"), zcol = "stratum") + mapview(filter(transects.sf, Type == "Nearshore"))
 # mapview(filter(strata.nearshore, scientificName == "Engraulis mordax"), zcol = "stratum") + mapview(filter(transects.sf, Type == "Nearshore"))
@@ -1477,20 +1438,17 @@ save(strata.nearshore,
 strata.summ.ns <- strata.final.ns %>% 
   left_join(nasc.stock.ns) %>% 
   group_by(scientificName, stock, stratum) %>% 
-  # group_by(scientificName, stock, vessel.name, stratum) %>% 
   summarise(
     start     = min(transect),
     end       = max(transect),
     first     = transect.name[which.min(transect)],
     last      = transect.name[which.max(transect)]) %>% 
   arrange(scientificName, stock, stratum) %>% 
-  # arrange(scientificName, stock, vessel.name, stratum) %>% 
   ungroup()
 
 # Summarise strata transects for plotting transect densities
 strata.summ.plot.ns <- strata.final.ns %>% 
   group_by(scientificName, stratum) %>% 
-  # group_by(scientificName, vessel.name, stratum) %>%
   summarise(
     start     = min(transect),
     end       = max(transect),
@@ -1498,10 +1456,6 @@ strata.summ.plot.ns <- strata.final.ns %>%
     lat.end   = max(lat, na.rm = TRUE),
     nTx       = n()) %>% 
   arrange(scientificName, stratum)
-
-# mapview(strata.super.polygons.ns) + mapview(filter(strata.nearshore, scientificName == "Sardinops sagax"), zcol = "stratum")
-# mapview(strata.super.polygons.ns) + mapview(filter(strata.nearshore, scientificName == "Trachurus symmetricus"), zcol = "stratum")
-# mapview(strata.super.polygons.ns) + mapview(filter(strata.nearshore, scientificName == "Engraulis mordax"), zcol = "stratum")
 
 # Convert biomass density to sf ------------------------------
 nasc.density.ns.sf <- nasc.density.ns %>% 
@@ -1604,6 +1558,7 @@ pos.cluster.summ <- pos.clusters %>%
   ungroup() %>% 
   filter(nIndiv >= nIndiv.min)
 
+# Rename haul to cluster (if needed) and add pseudo sets (if present)
 pos.clusters.ns <- pos.clusters 
 
 nasc.ns.clusters <- sort(unique(nasc.nearshore$cluster))
@@ -1692,15 +1647,15 @@ for (i in unique(strata.final.ns$scientificName)) {
   # }
 }
 
-# Summarise point estimates
-# point.estimates.ns %>% group_by(scientificName) %>% summarise(biomass = sum(biomass.total))
-
 # Remove strata with zero biomass
 point.estimates.ns <- filter(point.estimates.ns, biomass.total != 0)
 
 # Add stock designations to point estimates
 point.estimates.ns <- point.estimates.ns %>% 
   left_join(select(strata.summ.nearshore, -area)) 
+
+# Summarise point estimates
+# point.estimates.ns %>% group_by(scientificName, stock) %>% summarise(biomass = sum(biomass.total))
 
 # Save point estimates
 save(point.estimates.ns, 
@@ -1729,16 +1684,37 @@ pe.ns <- point.estimates.ns %>%
   select(Species = scientificName, Stock = stock,  
          Stratum = stratum, Area = area, biomass.mean.point = biomass.total)
 
+# filter(pe.ns, Species == "Sardinops sagax", Stock == "Northern")
+
 # Save point estimates
 save(pe.ns, file = here("Output/biomass_point_estimates_ns_final.Rdata"))
 write_csv(pe.ns, here("Output/biomass_point_estimates_ns_final.csv"))
 
 # Summarize positive clusters per species
 if (use.seine.data) {
-  pos.clusters.ns <- n.summ.haul %>% 
-    # Define sample type for trawl summary
-    mutate(sample.type = "Trawl") %>% 
-    bind_rows(n.summ.set) %>% 
+  if (cluster.source["NS"] == "cluster") {
+    # Use cluster data
+    pos.clusters.ns <- n.summ.haul %>% 
+      select(-haul) %>% 
+      mutate(sample.type = "Trawl") %>% 
+      bind_rows(n.summ.set) 
+  } else {
+    # Use haul data
+    pos.clusters.ns <- n.summ.haul %>% 
+      ungroup() %>% 
+      select(-cluster) %>%
+      rename(cluster = haul) %>% 
+      mutate(sample.type = "Trawl") %>% 
+      bind_rows(n.summ.set) 
+  }
+  
+  # Add pseudo set summary if using
+  if (use.pseudosets) {
+    pos.clusters.ns <- pos.clusters.ns %>% 
+      bind_rows(n.summ.pseudo)
+  }
+  
+  pos.clusters.ns <- pos.clusters.ns %>% 
     left_join(select(clf.ns, cluster, lat, long, X, Y)) %>% 
     ungroup() %>% 
     mutate(stock = case_when(
@@ -1748,32 +1724,7 @@ if (use.seine.data) {
       scientificName == "Sardinops sagax"  & lat <  stock.break.sar  ~ "Southern",
       scientificName %in% c("Clupea pallasii","Scomber japonicus", "Allosmerus elongatus",
                             "Trachurus symmetricus","Etrumeus acuminatus") ~ "All")) %>% 
-    # Define sample type for non-trawl samples
-    mutate(sample.type = case_when(
-      is.na(sample.type) ~ "Purse seine",
-      TRUE ~ sample.type)) %>% 
     filter(sample.type %in% catch.source.ns)
-  
-  if (use.pseudosets) {
-    # Create pos.clusters.pseudo
-    pos.clusters.pseudo <- n.summ.pseudo %>% 
-      # Define sample type for trawl summary
-      mutate(sample.type = "Pseudo set") %>% 
-      left_join(select(clf.ns, cluster, lat, long, X, Y)) %>% 
-      ungroup() %>% 
-      mutate(stock = case_when(
-        scientificName == "Engraulis mordax" & lat >= stock.break.anch ~ "Northern",
-        scientificName == "Engraulis mordax" & lat <  stock.break.anch ~ "Central",
-        scientificName == "Sardinops sagax"  & lat >= stock.break.sar  ~ "Northern",
-        scientificName == "Sardinops sagax"  & lat <  stock.break.sar  ~ "Southern",
-        scientificName %in% c("Clupea pallasii","Scomber japonicus", "Allosmerus elongatus",
-                              "Trachurus symmetricus","Etrumeus acuminatus") ~ "All")) 
-    
-    # Append to pos.clusters.ns
-    pos.clusters.ns <- pos.clusters.ns %>% 
-      bind_rows(pos.clusters.pseudo) %>% 
-      arrange(scientificName, haul)
-  }
   
 } else {
   pos.clusters.ns <- pos.clusters %>% 
@@ -1790,7 +1741,6 @@ if (exists("bootstrap.comp.ns"))      rm(bootstrap.comp.ns)
 
 # Create lists for storing nearshore haul/cluster info
 cluster.final.nearshore <- list()
-haul.final.nearshore    <- list()
 
 # Bootstrap estimates -----------------------------------------------------
 # Generate multiple bootstrap biomass estimates
@@ -1804,35 +1754,33 @@ if (do.bootstrap) {
     # i = "Engraulis mordax"
     
     if (use.seine.data) {
-      cluster.final.ns <- cluster.final[[i]] %>% 
-        mutate(sample.type = "Trawl") %>% 
-        bind_rows(cluster.final.seine[[i]]) %>% 
-        filter(sample.type %in% catch.source.ns)
-      
-      haul.final.ns <- haul.final[[i]] %>% 
-        mutate(sample.type = "Trawl") %>% 
-        bind_rows(haul.final.seine[[i]]) %>% 
-        filter(sample.type %in% catch.source.ns)
+      # Combine cluster.final or haul.final with nearshore data, depending on source
+      if (cluster.source["NS"] == "cluster") {
+        cluster.final.ns <- cluster.final[[i]] %>% 
+          mutate(sample.type = "Trawl") %>% 
+          bind_rows(cluster.final.seine[[i]]) %>% 
+          filter(sample.type %in% catch.source.ns)  
+      } else {
+        cluster.final.ns <- haul.final[[i]] %>% 
+          mutate(sample.type = "Trawl") %>% 
+          rename(cluster = haul) %>% 
+          bind_rows(cluster.final.seine[[i]]) %>% 
+          filter(sample.type %in% catch.source.ns)  
+      }
       
       # Add cluster.final.pseudo if use.pseudo sets
       if (use.pseudosets) {
         cluster.final.ns <- cluster.final.ns %>% 
           bind_rows(cluster.final.pseudo[[i]]) 
-        
-        haul.final.ns <- haul.final.ns %>% 
-          bind_rows(haul.final.pseudo[[i]]) 
       }
     } else {
+      # Use only trawl data to compute biomass
       cluster.final.ns <- cluster.final[[i]] %>% 
-        mutate(sample.type = "Trawl")
-      
-      haul.final.ns <- haul.final[[i]] %>% 
         mutate(sample.type = "Trawl")
     }
     
     # Save species-specific cluster file to list
     cluster.final.nearshore[[i]] <- cluster.final.ns
-    haul.final.nearshore[[i]]    <- haul.final.ns
     
     # Get vector of lengths from clf.df column names
     L.cols  <- grep("L\\d", names(cluster.final.ns))
@@ -1842,8 +1790,6 @@ if (do.bootstrap) {
     strata.info.nearshore <- strata.nearshore %>% 
       filter(scientificName == i) %>% 
       select(stratum, area) %>%
-      # filter(scientificName == i, vessel.name == j) %>% 
-      # select(vessel.name, stratum, area) %>%
       mutate(area = as.numeric(area)) %>% 
       st_set_geometry(NULL)
     
@@ -1855,7 +1801,6 @@ if (do.bootstrap) {
     
     # Add stratum numbers to nasc and remove transects outside of defined strata
     nasc.temp <- nasc.nearshore %>%
-      # filter(vessel.name == j) %>% 
       select(-stratum) %>% 
       left_join(strata.temp) %>% 
       filter(!is.na(stratum)) %>% 
@@ -1864,7 +1809,6 @@ if (do.bootstrap) {
     # Summarize nasc.temp to get strata to merge with pos.clusters below
     nasc.temp.summ <- nasc.temp %>%
       group_by(stratum, cluster) %>%
-      # group_by(vessel.name, stratum, cluster) %>%
       summarise(n = n_distinct(cluster)) %>%
       ungroup()
     
@@ -1884,7 +1828,6 @@ if (do.bootstrap) {
       replace(is.na(.), 0)
     
     # Summarize positive clusters per species (add strata numbers)
-    # Does multiple matches matter? I don't think so, as they get summarized in the next step
     pos.cluster.spp <- pos.clusters.ns %>%
       filter(cluster %in% nasc.temp$cluster, scientificName == i) %>% 
       inner_join(select(nasc.temp.summ, -n)) %>% 
@@ -1894,13 +1837,11 @@ if (do.bootstrap) {
     stratum.cluster.spp <- pos.cluster.spp %>% 
       group_by(scientificName, stratum) %>% 
       summarise(nClusters = n_distinct(cluster)) %>% 
-      # mutate(vessel.name = j) %>% 
       ungroup()
     
     # Summarize stratum statistics
     survey.summ.temp <- nasc.temp %>% 
       group_by(stratum, stock) %>% 
-      # group_by(vessel.name, stratum, stock) %>% 
       summarise(
         nTransects     = n_distinct(transect),
         Distance       = length(Interval)*100/1852) %>% 
@@ -1916,7 +1857,6 @@ if (do.bootstrap) {
       filter(!is.na(stratum)) %>%
       group_by(scientificName, stratum) %>% 
       summarise(nIndiv = sum(num)) %>%
-      # mutate(vessel.name = j) %>% 
       ungroup() %>% 
       as.data.frame()
     
@@ -1931,11 +1871,8 @@ if (do.bootstrap) {
       # Extract stratum area
       stratum.area <- strata.nearshore %>% 
         filter(scientificName == i, stratum == k) %>%
-        # filter(scientificName == i, vessel.name == j, stratum == k) %>%
         pull(area) %>% 
-        as.numeric() %>% 
-        # Why aren't these unique? Check stratum 1 for Engraulis mordax, for example
-        unique()
+        as.numeric()
       
       # Calculate biomass using bootstrap function ----
       set.seed(1) # Set seed for repeatable results
@@ -1965,9 +1902,6 @@ if (do.bootstrap) {
       # Extract abundance estimates
       abundance.temp <- data.frame(Species = i, Stratum = k,
                                    SL = L.vec, freq = abund.vec)
-      
-      # abundance.temp <- data.frame(Species = i, Vessel = j, Stratum = k,
-      #                              SL = L.vec, freq = abund.vec)
       
       # Combine results
       if (exists("abundance.estimates.ns")) {
@@ -2051,7 +1985,7 @@ if (do.bootstrap) {
 }
 
 # Save results
-save(cluster.final.nearshore, haul.final.nearshore,
+save(cluster.final.nearshore, 
      file = here("Output/cluster_length_frequency_nearshore_all.Rdata"))
 
 # Rename scientificName column
@@ -2364,33 +2298,46 @@ nasc.colors.all <- nasc.colors[sort(nasc.levels.all)]
 
 if (save.figs) {
   # Get acoustic proportions for mapping pie charts
-  if (cluster.source["NS"] == "cluster") {
-    acoustic.prop.indiv.ns <- clf.ns %>%
-      filter(!is.na(CPS.wg), CPS.wg > 0) %>% 
-      filter(cluster %in% unique(nasc.nearshore$cluster)) %>% 
-      select(cluster, lat, long, prop.anch, prop.jack, prop.her,
-             prop.mack, prop.sar, prop.rher, prop.smelt, sample.type) %>% 
-      replace(. == 0, 0.0000001) %>% 
-      # replace(is.na(.), 0) %>% 
-      project_df(to = crs.proj)
-    
-    cluster.zero.ns <- clf.ns %>%
-      filter(cluster %in% unique(nasc.nearshore$cluster),
-             CPS.wg == 0)
-  } else {
-    acoustic.prop.indiv.ns <- hlf.ns %>%
-      filter(!is.na(CPS.wg), CPS.wg > 0) %>% 
-      filter(haul %in% unique(nasc.nearshore$haul)) %>% 
-      select(haul, lat, long, prop.anch, prop.jack, prop.her,
-             prop.mack, prop.sar, prop.rher, prop.smelt, sample.type) %>% 
-      replace(. == 0, 0.0000001) %>% 
-      # replace(is.na(.), 0) %>% 
-      project_df(to = crs.proj)
-    
-    haul.zero.ns <- hlf.ns %>%
-      filter(haul %in% unique(nasc.nearshore$haul),
-             CPS.wg == 0)
-  }
+  acoustic.prop.indiv.ns <- clf.ns %>%
+    filter(!is.na(CPS.wg), CPS.wg > 0) %>% 
+    filter(cluster %in% unique(nasc.nearshore$cluster)) %>% 
+    select(cluster, lat, long, prop.anch, prop.jack, prop.her,
+           prop.mack, prop.sar, prop.rher, prop.smelt, sample.type) %>% 
+    replace(. == 0, 0.0000001) %>% 
+    # replace(is.na(.), 0) %>% 
+    project_df(to = crs.proj)
+  
+  cluster.zero.ns <- clf.ns %>%
+    filter(cluster %in% unique(nasc.nearshore$cluster),
+           CPS.wg == 0)
+  
+  # if (cluster.source["NS"] == "cluster") {
+  #   acoustic.prop.indiv.ns <- clf.ns %>%
+  #     filter(!is.na(CPS.wg), CPS.wg > 0) %>% 
+  #     filter(cluster %in% unique(nasc.nearshore$cluster)) %>% 
+  #     select(cluster, lat, long, prop.anch, prop.jack, prop.her,
+  #            prop.mack, prop.sar, prop.rher, prop.smelt, sample.type) %>% 
+  #     replace(. == 0, 0.0000001) %>% 
+  #     # replace(is.na(.), 0) %>% 
+  #     project_df(to = crs.proj)
+  #   
+  #   cluster.zero.ns <- clf.ns %>%
+  #     filter(cluster %in% unique(nasc.nearshore$cluster),
+  #            CPS.wg == 0)
+  # } else {
+  #   acoustic.prop.indiv.ns <- hlf.ns %>%
+  #     filter(!is.na(CPS.wg), CPS.wg > 0) %>% 
+  #     filter(haul %in% unique(nasc.nearshore$haul)) %>% 
+  #     select(haul, lat, long, prop.anch, prop.jack, prop.her,
+  #            prop.mack, prop.sar, prop.rher, prop.smelt, sample.type) %>% 
+  #     replace(. == 0, 0.0000001) %>% 
+  #     # replace(is.na(.), 0) %>% 
+  #     project_df(to = crs.proj)
+  #   
+  #   haul.zero.ns <- hlf.ns %>%
+  #     filter(haul %in% unique(nasc.nearshore$haul),
+  #            CPS.wg == 0)
+  # }
   
   # Map backscatter
   nasc.map.cps.ns <- base.map +
@@ -2424,83 +2371,37 @@ if (save.figs) {
   save(nasc.map.cps.ns, file = here("Output/nasc_plot_cps_ns.Rdata"))
   
   # Create purse seine pie chart map
-  if (cluster.source["NS"] == "cluster") {
-    acoustic.prop.ns <- base.map +
-      # Plot transects data
-      geom_sf(data = filter(transects.sf, Type == "Nearshore"), 
-              size = 0.5, colour = "gray70", 
-              alpha = 0.75, linetype = "dashed") +
-      # plot ship track data
-      geom_sf(data = nav.paths.ns, colour = "gray50", size = 0.5, alpha = 0.5) +
-      # Plot trawl pies
-      geom_scatterpie(data = acoustic.prop.indiv.ns, 
-                      aes(X, Y, group = cluster, r = pie.radius, colour = sample.type),
-                      cols = c("prop.anch","prop.jack","prop.her",
-                               "prop.mack","prop.rher","prop.sar",
-                               "prop.smelt"),
-                      alpha = 0.8) +
-      # Plot empty trawl locations
-      geom_point(data = cluster.zero.ns, aes(X, Y),
-                 size = 3, shape = 21, fill = 'black', colour = 'white') +
-      # Configure trawl scale
-      scale_fill_manual(name = 'Species',
-                        labels = c("Anchovy", "J. mackerel", "P. herring",
-                                   "P. mackerel", "R. herring", "Sardine",
-                                   "Smelt"),
-                        values = c(anchovy.color, jack.mack.color, pac.herring.color,   
-                                   pac.mack.color, rnd.herring.color, sardine.color,
-                                   smelt.color)) +
-      # Configure pie outline colors
-      scale_colour_manual(name = "Sample type", 
-                          labels = c("Purse seine", "Trawl", "Pseudo set"),
-                          values = c("Purse seine" = seine.color, 
-                                     "Trawl" = trawl.color,
-                                     "Pseudo set" = pseudo.color),
-                          guide = "none") +
-      # Configure legend guides
-      guides(fill = guide_legend(), size = guide_legend()) +
-      coord_sf(crs = crs.proj, 
-               xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
-               ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
-  } else {
-    acoustic.prop.ns <- base.map +
-      # Plot transects data
-      geom_sf(data = filter(transects.sf, Type == "Nearshore"), 
-              size = 0.5, colour = "gray70", 
-              alpha = 0.75, linetype = "dashed") +
-      # plot ship track data
-      geom_sf(data = nav.paths.ns, colour = "gray50", size = 0.5, alpha = 0.5) +
-      # Plot trawl pies
-      geom_scatterpie(data = acoustic.prop.indiv.ns, 
-                      aes(X, Y, group = haul, r = pie.radius, colour = sample.type),
-                      cols = c("prop.anch","prop.jack","prop.her",
-                               "prop.mack","prop.rher","prop.sar",
-                               "prop.smelt"),
-                      alpha = 0.8) +
-      # Plot empty trawl locations
-      geom_point(data = haul.zero.ns, aes(X, Y),
-                 size = 3, shape = 21, fill = 'black', colour = 'white') +
-      # Configure trawl scale
-      scale_fill_manual(name = 'Species',
-                        labels = c("Anchovy", "J. mackerel", "P. herring",
-                                   "P. mackerel", "R. herring", "Sardine",
-                                   "Smelt"),
-                        values = c(anchovy.color, jack.mack.color, pac.herring.color,   
-                                   pac.mack.color, rnd.herring.color, sardine.color,
-                                   smelt.color)) +
-      # Configure pie outline colors
-      scale_colour_manual(name = "Sample type", 
-                          labels = c("Purse seine", "Trawl", "Pseudo set"),
-                          values = c("Purse seine" = seine.color, 
-                                     "Trawl" = trawl.color,
-                                     "Pseudo set" = pseudo.color),
-                          guide = "none") +
-      # Configure legend guides
-      guides(fill = guide_legend(), size = guide_legend()) +
-      coord_sf(crs = crs.proj, 
-               xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
-               ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
-  }
+  acoustic.prop.ns <- base.map +
+    # Plot transects data
+    geom_sf(data = filter(transects.sf, Type == "Nearshore"), 
+            size = 0.5, colour = "gray70", 
+            alpha = 0.75, linetype = "dashed") +
+    # plot ship track data
+    geom_sf(data = nav.paths.ns, colour = "gray50", size = 0.5, alpha = 0.5) +
+    # Plot trawl pies
+    geom_scatterpie(data = acoustic.prop.indiv.ns, 
+                    aes(X, Y, group = cluster, r = pie.radius, colour = sample.type),
+                    cols = pie.cols.prop[names(pie.cols.prop) %in% pie.spp.seine],
+                    alpha = 0.8) +
+    # Plot empty trawl locations
+    geom_point(data = cluster.zero.ns, aes(X, Y),
+               size = 3, shape = 21, fill = 'black', colour = 'white') +
+    # Configure trawl scale
+    scale_fill_manual(name = 'Species',
+                      labels = unname(pie.labs[names(pie.labs) %in% pie.spp.seine]),
+                      values = unname(pie.colors[names(pie.colors) %in% pie.spp.seine])) +
+    # Configure pie outline colors
+    scale_colour_manual(name = "Sample type", 
+                        labels = c("Purse seine", "Trawl", "Pseudo set"),
+                        values = c("Purse seine" = seine.color, 
+                                   "Trawl" = trawl.color,
+                                   "Pseudo set" = pseudo.color), 
+                        guide = "none") +
+    # Configure legend guides
+    guides(fill = guide_legend(), size = guide_legend()) +
+    coord_sf(crs = crs.proj, 
+             xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
+             ylim = c(map.bounds["ymin"], map.bounds["ymax"]))
   
   # Plot trawl clusters and acoustic proportions for nearshore sampling
   nasc.trawl.acoustic.prop.ns <- plot_grid(nasc.map.cps.ns, acoustic.prop.ns,
@@ -2561,7 +2462,9 @@ if (save.figs) {
                         aes(X, Y, label = cluster, colour = sample.type), 
                         bg.colour = "white", size = 2, fontface = "bold",
                         show.legend = FALSE) +
-        scale_colour_manual(values = c("Trawl" = "blue", "Purse seine" = "red")) +
+        scale_colour_manual(values = c("Trawl" = "blue", 
+                                       "Purse seine" = "red",
+                                       "Pseudo set" = "green")) +
         coord_sf(crs = crs.proj, 
                  xlim = c(map.bounds["xmin"], map.bounds["xmax"]), 
                  ylim = c(map.bounds["ymin"], map.bounds["ymax"]))

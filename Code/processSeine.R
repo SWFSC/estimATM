@@ -36,9 +36,10 @@ set.clusters <- select(sets, key.set, date, datetime, vessel.name, lat, long, sa
   filter(vessel.name %in% seine.vessels) %>% 
   arrange(vessel.name, datetime) %>% 
   # Begin clustering after primary survey vessel clusters
-  mutate(cluster = max(cluster.mid$cluster) + as.numeric(as.factor(key.set)),
-         haul    = max(haul.mid$haul) + as.numeric(as.factor(key.set)),
-         sample.type = "Purse seine") %>%
+  mutate(cluster = case_when(
+    cluster.source["NS"] == "cluster" ~ max(clf$cluster) + as.numeric(as.factor(key.set)),
+    TRUE ~ max(hlf$haul) + as.numeric(as.factor(key.set))),
+    sample.type = "Purse seine") %>%
   project_df(to = crs.proj)
 
 # Plot purse seine sets retained in the analysis
@@ -217,18 +218,18 @@ set.summ.wt <- set.summ.wt %>%
          "RndHerring" = "Etrumeus acuminatus",
          "Smelt"      = "Allosmerus elongatus",
          "Other"      = "Other") %>% 
-  left_join(select(set.clusters, key.set, cluster, haul)) %>% 
+  left_join(select(set.clusters, key.set, cluster)) %>% 
   select(-vessel.name, -lat, -long, -AllCPS) %>%
-  group_by(key.set, cluster, haul) %>% 
+  group_by(key.set, cluster) %>% 
   summarise_all(list(sum)) %>% 
   ungroup() %>% 
-  mutate(AllCPS = rowSums(select(., -key.set, -cluster, -haul))) %>% 
+  mutate(AllCPS = rowSums(select(., -key.set, -cluster))) %>% 
   replace(is.na(.), 0) %>% 
   right_join(select(set.clusters, key.set, vessel.name, datetime, long, lat, sample.type))
    
 set.pie <- set.summ.wt %>% 
   arrange(cluster) %>% 
-  select(key.set, cluster, haul, vessel.name, long, lat, Anchovy, JackMack, 
+  select(key.set, cluster, vessel.name, long, lat, Anchovy, JackMack, 
          Jacksmelt, Other, PacHerring, PacMack, RndHerring, Sardine, Smelt, AllCPS, sample.type) %>% 
   project_df(to = crs.proj) %>% 
   mutate(
@@ -261,11 +262,11 @@ if (scale.pies) {
 }
 
 # Extract sets with positive CPS catch
-set.pos      <- filter(set.pie, AllCPS > 0) %>% 
+set.pos <- filter(set.pie, AllCPS > 0) %>% 
   arrange(desc(X))
 
 # Extract sets with zero CPS catch
-set.zero      <- filter(set.pie, AllCPS == 0)
+set.zero <- filter(set.pie, AllCPS == 0)
 
 # Substitute very small value for species with zero catch, just for pie charts
 if (nrow(set.pos) > 0) {
@@ -277,14 +278,14 @@ if (nrow(set.pos) > 0) {
 seine.summ <- set.summ.wt %>% 
   left_join(select(set.clusters, key.set, Vessel = vessel.name, Date = datetime, 
                    Latitude = lat, Longitude = long)) %>%
-  select(Vessel, Set = haul, Date, Latitude, Longitude, "N. Anchovy" = Anchovy, "P. Sardine" = Sardine, 
+  select(Vessel, Cluster = cluster, Date, Latitude, Longitude, "N. Anchovy" = Anchovy, "P. Sardine" = Sardine, 
          "P. Mackerel" = PacMack, "J. Mackerel" = JackMack, "P. Herring" = PacHerring, 
          "R. Herring" = RndHerring, "Other" = Other, Jacksmelt, Smelt, "All CPS" = AllCPS) %>% 
   # mutate(Date = format(Date, "%Y/%m/%d %H:%M:%S")) %>% 
-  arrange(desc(Vessel), Set)
+  arrange(Vessel, Cluster)
 
 # Save seine summary data
-save(set.summ.wt, set.pie, set.zero, seine.summ, seine.summ.deep,
+save(set.summ.wt, set.pie, set.zero, seine.summ,
      file = here("Output/catch_info_seine.Rdata"))
 
 # Select positive clusters
@@ -303,18 +304,19 @@ ts.df.seine      <- estimate_ts(lengths.seine$scientificName, lengths.seine$tota
 lengths.seine <- bind_cols(lengths.seine, select(ts.df.seine, -species, -TL)) %>%
   arrange(vessel.name, scientificName, id) %>%
   filter(vessel.name %in% seine.vessels) %>%
-  left_join(select(set.clusters, key.set, cluster, haul))
+  left_join(select(set.clusters, key.set, cluster))
 
 # Calculate cluster length frequencies for purse seine data ---------------
 # Calculate numeric abundance by species and set
 n.summ.set <- lengths.seine %>%
-  group_by(scientificName, cluster, haul) %>%
+  group_by(scientificName, cluster) %>%
   tally(name = "num") %>%
-  ungroup()
+  ungroup() %>% 
+  mutate(sample.type = "Purse seine")
 
 # Summarise weights and sigmas by haul
 l.summ.set <- lengths.seine %>%
-  group_by(scientificName, cluster, haul) %>%
+  group_by(scientificName, cluster) %>%
   summarise(
     meanwg       = mean(estimated.wg),
     sigmaindiv   = mean(sigma.ind),
@@ -337,10 +339,10 @@ for (k in unique(l.summ.set$scientificName)) {
   # Summarize length summary by species
   l.summ.tmp <- l.summ.set %>%
     filter(scientificName == k) %>%
-    select(cluster, haul, sigmawg, sigmaindiv)
+    select(cluster, sigmawg, sigmaindiv)
   
   # Rename columns per species
-  names(l.summ.tmp)[3:4] <- paste(names(l.summ.tmp)[3:4],
+  names(l.summ.tmp)[2:3] <- paste(names(l.summ.tmp)[2:3],
                                   trawl.ts.names$shortName[trawl.ts.names$scientificName == k],
                                   sep = ".")
   
@@ -362,7 +364,7 @@ write.csv(seine.ts, file = here("Output/seine_ts_EstimateCPS.csv"),
           quote = F, row.names = F, na = "0")
 
 # Summarize target strength proportions by cluster and species
-ts.summ.seine      <- select(l.summ.set, cluster, haul, scientificName,
+ts.summ.seine      <- select(l.summ.set, cluster, scientificName,
                              meanwg, num, sigmawg, sigmaindiv)
 
 # Save to file
@@ -404,25 +406,25 @@ names(ts.sub.other.seine) <- paste(names(ts.sub.other.seine), "other", sep = "."
 # Combine all TS estimates
 # Add sardine TS estimates to trawl clusters
 clf.seine <- set.clusters %>%
-  select(cluster, haul, lat, long, X, Y,) %>%
-  left_join(ts.sub.sar.seine, by  = c("cluster" = "cluster.sar", "haul" = "haul.sar")) %>%
+  select(cluster, lat, long, X, Y,) %>%
+  left_join(ts.sub.sar.seine, by  = c("cluster" = "cluster.sar")) %>%
   # Add anchovy TS estimates to clf
-  left_join(ts.sub.anch.seine, by = c("cluster" = "cluster.anch", "haul" = "haul.anch")) %>%
+  left_join(ts.sub.anch.seine, by = c("cluster" = "cluster.anch")) %>%
   # Add mackerel TS estimates to clf
-  left_join(ts.sub.mack.seine, by = c("cluster" = "cluster.mack", "haul" = "haul.mack")) %>%
+  left_join(ts.sub.mack.seine, by = c("cluster" = "cluster.mack")) %>%
   # Add jack mackerel TS estimates to clf
-  left_join(ts.sub.jack.seine, by = c("cluster" = "cluster.jack", "haul" = "haul.jack")) %>%
+  left_join(ts.sub.jack.seine, by = c("cluster" = "cluster.jack")) %>%
   # Add herring TS estimates to clf
-  left_join(ts.sub.her.seine, by  = c("cluster" = "cluster.her", "haul" = "haul.her")) %>%
+  left_join(ts.sub.her.seine, by  = c("cluster" = "cluster.her")) %>%
   # Add round herring TS estimates to clf
-  # left_join(ts.sub.rher.seine, by = c("cluster" = "cluster.rher", "haul" = "haul.rher")) %>%
+  # left_join(ts.sub.rher.seine, by = c("cluster" = "cluster.rher")) %>%
   # Add other TS estimates to clf
-  left_join(ts.sub.other.seine, by = c("cluster" = "cluster.other", "haul" = "haul.other"))
+  left_join(ts.sub.other.seine, by = c("cluster" = "cluster.other"))
 
 # Add round herring TS estimates to clf, if present in nearshore catches
 if (nrow(ts.sub.rher.seine) > 0) {
   clf.seine <- clf.seine %>%
-    left_join(ts.sub.rher.seine, by = c("cluster" = "cluster.rher", "haul" = "haul.rher"))
+    left_join(ts.sub.rher.seine, by = c("cluster" = "cluster.rher"))
 } else {
   clf.seine$meanwg.rher     <- NA
   clf.seine$num.rher        <- NA
@@ -433,7 +435,7 @@ if (nrow(ts.sub.rher.seine) > 0) {
 # Add smelt TS estimates to clf, if present in nearshore catches
 if (nrow(ts.sub.smelt.seine) > 0) {
   clf.seine <- clf.seine %>%
-    left_join(ts.sub.smelt.seine, by = c("cluster" = "cluster.smelt", "haul" = "haul.smelt"))
+    left_join(ts.sub.smelt.seine, by = c("cluster" = "cluster.smelt"))
 } else {
   clf.seine$meanwg.smelt     <- NA
   clf.seine$num.smelt        <- NA
@@ -443,7 +445,7 @@ if (nrow(ts.sub.smelt.seine) > 0) {
 
 # Calculate total CPS number in each cluster
 catch.summ.num.seine <- clf.seine %>%
-  group_by(cluster, haul) %>%
+  group_by(cluster) %>%
   summarise(CPS.num = sum(num.sar, num.anch, num.mack, num.jack, 
                           num.her, num.rher, num.smelt, num.other,
                           na.rm = TRUE))
@@ -451,7 +453,7 @@ catch.summ.num.seine <- clf.seine %>%
 # Calculate total CPS weight in each cluster
 cluster.summ.wt.seine <- lengths.seine %>%
   filter(scientificName %in% cps.spp) %>%
-  group_by(cluster, haul) %>%
+  group_by(cluster) %>%
   summarise(CPS.wg = sum(weightg))
 
 # Replace NA's with 0's
@@ -462,7 +464,7 @@ write_csv(clf.seine, file = here("Output/clf_cluster_summary_seine.csv"))
 
 # Calculate species proportion (weighted average, by number and weight) in each trawl cluster
 ts.proportions.seine <- clf.seine %>%
-  group_by(cluster, haul) %>%
+  group_by(cluster) %>%
   summarise(
     # Calculate the weighted number of each species
     weighted.num = (num.sar     * sigmaindiv.sar  +
@@ -509,9 +511,9 @@ write_csv(ts.proportions.seine, file = here("Output/ts_proportions_raw_seine.csv
 
 # Add cluster weights, numbers, and TS proportions
 clf.seine <- clf.seine %>%
-  left_join(catch.summ.num.seine,  by = c('haul','cluster')) %>%
-  left_join(cluster.summ.wt.seine, by = c('haul','cluster')) %>%
-  left_join(ts.proportions.seine,  by = c('haul','cluster')) %>%
+  left_join(catch.summ.num.seine,  by = c('cluster')) %>%
+  left_join(cluster.summ.wt.seine, by = c('cluster')) %>%
+  left_join(ts.proportions.seine,  by = c('cluster')) %>%
   mutate(sample.type = "Purse seine") %>%
   arrange(cluster)
 
@@ -540,7 +542,6 @@ write_csv(clf.seine, file = here("Output/clf_ts_proportions_seine.csv"))
 # Calculate length frequencies for each species and purse seine cluster --------------------
 # Create a list for storing final species-specific cluster results
 cluster.final.seine <- list()
-haul.final.seine    <- list()
 lf.final.seine      <- data.frame()
 
 if (!estimate.j.sardine) {
@@ -576,8 +577,6 @@ for (i in cps.spp.ns) {
     # Create a vector of size class
     lf.bin <- lf.breaks[1:length(lf.breaks) - 1]
     
-    # Create a vector of cluster number
-    # haul <- rep(ii, length(f))
     # Add results to data frame
     lf.df.seine <- rbind(lf.df.seine, data.frame(cluster = ii, lf.bin, lf.labels, f))
   }
@@ -633,20 +632,12 @@ for (i in cps.spp.ns) {
   clf.final.ns <- left_join(clf.seine, lf.table.seine, by = 'cluster') %>%
     mutate(species = i)
   
-  hlf.final.ns <- clf.final.ns %>%
-    # left_join(select(set.clusters, cluster, haul)) %>%
-    select(cluster, haul, everything()) %>%
-    select(-cluster)
-  
   # Write final data frame to .csv for each species
   write_csv(clf.final.ns,
             file = paste0(here("Output/cluster_length_frequency_seine_"), i, "_", survey.name, ".csv"))
   
-  write_csv(hlf.final.ns,
-            file = paste0(here("Output/haul_length_frequency_seine_"), i, "_", survey.name, ".csv"))
   # Add species-specific results to list of results
   cluster.final.seine[[i]] <- clf.final.ns
-  haul.final.seine[[i]] <- hlf.final.ns
   
   # Plot length frequencies by species and cluster
   lf.plot.seine <- ggplot(lf.df.seine, aes(lf.labels, counts)) + geom_bar(stat = 'identity') +
@@ -664,7 +655,7 @@ save(n.summ.set, l.summ.set,
      file = here("Output/seine_summaries.Rdata"))
 save(cluster.final.seine,
      file = here("Output/cluster_length_frequency_all_seine.Rdata"))
-save(haul.final.seine,
-     file = here("Output/haul_length_frequency_all_seine.Rdata"))
 save(lf.final.seine,
      file = here("Output/cluster_length_frequency_tables_seine.Rdata"))
+save(super.clusters.ns,
+     file = here("Output/super_clusters_hauls_ns.Rdata"))

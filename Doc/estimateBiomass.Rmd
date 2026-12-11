@@ -155,9 +155,9 @@ resize.map          <- F # Resize map during survey; if T, uses anticipated boun
 extrapolate.biomass <- F # Extrapolate biomass into the nearshore region
 
 # Save workspace image(s) to facilitate debugging
-save.output         <- c("core" = FALSE, 
-                         "ns"   = FALSE,
-                         "os"   = FALSE)
+save.output <- c("core" = FALSE,
+                "ns"   = FALSE,
+                "os"   = FALSE)
 ```
 
 ### Survey-specific settings  
@@ -7682,7 +7682,7 @@ if (combine.regions) {
 }
 ```
 
-#### Abundande-by-length table
+#### Abundance-by-length table
 
 (ref:l-freq-summ-anch-c) Abundance versus standard length (cm) for the central stock of Northern Anchovy (_Engraulis mordax_).
 

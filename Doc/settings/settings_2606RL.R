@@ -637,7 +637,11 @@ tx.ext.pct.ns.ci <- 0.25   # Extension percentage scaling for Channel Island tra
 tx.ext.dir.ns    <- "both" # east (toward shore), west (away from shore), or both
 tx.buff.pct.ns   <- 1.1   # Scaling factor for transect buffering
 
-# SCS data
+# eDNA data ---------------------------------------
+edna.sample.file <- file.path("G:/Shared drives/NMFS SWFSC FRD AST/Surveys/2026 Summer IWCPS (2606RL)/DATA/EDNA/",
+                              "2026WestCoastIntegratedSurvey_2604RL_Data_Log_Formatted-by-Renfree.xlsx")
+
+# SCS data ----------------------------------------
 scs.source             <- "ELG" # "CSV", "ELG", or "XLSX"
 scs.pattern            <- "MOA*.*xlsx" # regex for MOA files
 
